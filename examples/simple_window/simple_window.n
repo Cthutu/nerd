@@ -13,8 +13,7 @@ main :: fn () {
 
     -- Frame describes the requested window state. NEW_FRAME asks apply to create
     -- a native window and update the description with its assigned identity.
-    frame := {
-        id          : NEW_FRAME
+    frame := Frame {
         width       : 800
         height      : 600
         title       : "Simple Window"
@@ -32,6 +31,7 @@ main :: fn () {
 
         -- Respond to input rather than continuously testing key state. The close
         -- request changes the window lifecycle so the outer loop can eventually finish.
+
         on system.poll(^frame) {
             None => {
             }
@@ -41,8 +41,7 @@ main :: fn () {
 
             KeyPress { scan_code } => {
                 on scan_code {
-                    Escape  => system.close(^frame)
-                    Q       => system.close(^frame)
+                    Escape, Q => system.close(^frame)
 
                     Enter => {
                         on system.is_alt_down() => {
