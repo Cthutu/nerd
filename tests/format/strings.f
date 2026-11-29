@@ -119,3 +119,29 @@ rows :: [
         +"second"
         +"third",
 ]
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaébbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"ébbbbbbbbbb"
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa字bbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"字bbbbbbbbbb"
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀bbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"😀bbbbbbbbbb"
+
+¬
+main::fn(){assert ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp=="😀é字abcdefghijk"}
+¬
+main :: fn () {
+    assert ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp == "😀"
+        +"é字abcdefghijk"
+}

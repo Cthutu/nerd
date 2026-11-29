@@ -3260,7 +3260,22 @@ internal usize format_find_string_split(string text, usize start, usize max_end)
     if (best != U32_MAX && best > start) {
         return best;
     }
-    return max_end < text.count ? max_end : text.count;
+    usize end = max_end < text.count ? max_end : text.count;
+    // Widths are measured in bytes. Keep every UTF-8 sequence in one literal
+    // rather than inserting quotes between its leading and continuation bytes.
+    while (end > start && end < text.count &&
+           ((u8)text.data[end] & 0xc0) == 0x80) {
+        --end;
+    }
+    // A narrow remaining column must still emit a complete character and make
+    // progress, even when that character exceeds the available byte width.
+    if (end == start && end < text.count) {
+        ++end;
+        while (end < text.count && ((u8)text.data[end] & 0xc0) == 0x80) {
+            ++end;
+        }
+    }
+    return end;
 }
 
 internal void
