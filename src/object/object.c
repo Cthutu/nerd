@@ -112,11 +112,17 @@ internal void json_append_utf8(ArenaSession* session, u32 cp)
         u8* out = (u8*)arena_session_alloc(session, 2);
         out[0]  = (u8)(0xC0 | (cp >> 6));
         out[1]  = (u8)(0x80 | (cp & 0x3F));
-    } else {
+    } else if (cp <= 0xFFFF) {
         u8* out = (u8*)arena_session_alloc(session, 3);
         out[0]  = (u8)(0xE0 | (cp >> 12));
         out[1]  = (u8)(0x80 | ((cp >> 6) & 0x3F));
         out[2]  = (u8)(0x80 | (cp & 0x3F));
+    } else {
+        u8* out = (u8*)arena_session_alloc(session, 4);
+        out[0]  = (u8)(0xF0 | (cp >> 18));
+        out[1]  = (u8)(0x80 | ((cp >> 12) & 0x3F));
+        out[2]  = (u8)(0x80 | ((cp >> 6) & 0x3F));
+        out[3]  = (u8)(0x80 | (cp & 0x3F));
     }
 }
 
@@ -211,6 +217,26 @@ internal bool json_parser_string_raw(JsonParser*      parser,
                     return false;
                 }
                 parser->cur += 4;
+                if (cp >= 0xd800 && cp <= 0xdbff) {
+                    if ((usize)(parser->end - parser->cur) < 6 ||
+                        parser->cur[0] != '\\' || parser->cur[1] != 'u') {
+                        json_set_error(
+                            result, parser, "Missing JSON low surrogate");
+                        return false;
+                    }
+                    u32 low = json_hex4_to_u32(parser->cur + 2, &ok);
+                    if (!ok || low < 0xdc00 || low > 0xdfff) {
+                        json_set_error(
+                            result, parser, "Invalid JSON low surrogate");
+                        return false;
+                    }
+                    parser->cur += 6;
+                    cp = 0x10000 + (cp - 0xd800) * 0x400 + low - 0xdc00;
+                } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+                    json_set_error(
+                        result, parser, "Unpaired JSON low surrogate");
+                    return false;
+                }
                 json_append_utf8(&session, cp);
             }
             break;

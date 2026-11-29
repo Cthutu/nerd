@@ -233,7 +233,7 @@ lsp_document_position(Arena* arena, NerdSource source, usize offset)
 {
     u32 line = 0;
     u32 col  = 0;
-    if (!lex_offset_to_line_col(source, offset, &line, &col)) {
+    if (!lex_offset_to_utf16(source, offset, &line, &col)) {
         return NULL;
     }
 
@@ -859,22 +859,12 @@ bool lsp_type_fact_view(LspState* state, string uri, LspTypeFactView* out_view)
 
 usize lsp_offset_from_position(string source, u64 line, u64 character)
 {
-    u64   current_line      = 0;
-    u64   current_character = 0;
-    usize offset            = 0;
-    while (offset < source.count) {
-        if (current_line == line && current_character == character) {
-            return offset;
-        }
-        u8 c = source.data[offset++];
-        if (c == '\n') {
-            current_line++;
-            current_character = 0;
-        } else {
-            current_character++;
-        }
+    usize offset = source.count;
+    if (line <= UINT32_MAX && character <= UINT32_MAX) {
+        (void)lex_utf16_to_offset(
+            (NerdSource){.source = source}, (u32)line, (u32)character, &offset);
     }
-    return source.count;
+    return offset;
 }
 
 internal bool lsp_apply_change(LspDocument* doc, JsonValue* change)

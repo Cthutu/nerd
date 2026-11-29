@@ -23,7 +23,7 @@ lsp_make_position(Arena* arena, NerdSource source, usize offset)
 {
     u32 line = 0;
     u32 col  = 0;
-    if (!lex_offset_to_line_col(source, offset, &line, &col)) {
+    if (!lex_offset_to_utf16(source, offset, &line, &col)) {
         kill("Expected valid source offset: %zu", offset);
     }
 
@@ -3624,7 +3624,7 @@ internal string lsp_source_test_hover_text(const LspDocument* doc,
 
     u32 line = 0;
     u32 col  = 0;
-    if (!lex_offset_to_line_col(
+    if (!lex_offset_to_utf16(
             doc->front_end.lexer.source, offset, &line, &col)) {
         return s("");
     }
@@ -3674,7 +3674,7 @@ internal string lsp_source_test_hover_text(const LspDocument* doc,
         if (lsp_program_module_view(
                 &program, program.root_module_index, &module)) {
             usize generated_offset = 0;
-            if (lex_line_col_to_offset(
+            if (lex_utf16_to_offset(
                     module.lexer->source, line, col, &generated_offset)) {
                 u32    token_end = 0;
                 Token* token     = lex_find(
@@ -3742,7 +3742,7 @@ internal JsonValue* lsp_source_test_definition_location(const LspDocument* doc,
 
     u32 line = 0;
     u32 col  = 0;
-    if (!lex_offset_to_line_col(
+    if (!lex_offset_to_utf16(
             doc->front_end.lexer.source, offset, &line, &col)) {
         return NULL;
     }
@@ -3788,7 +3788,7 @@ internal JsonValue* lsp_source_test_definition_location(const LspDocument* doc,
         if (lsp_program_module_view(
                 &program, program.root_module_index, &module)) {
             usize generated_offset = 0;
-            if (lex_line_col_to_offset(
+            if (lex_utf16_to_offset(
                     module.lexer->source, line, col, &generated_offset)) {
                 u32    token_end = 0;
                 Token* token     = lex_find(
@@ -5202,12 +5202,11 @@ internal bool lsp_get_request_context(LspState*           state,
             .source_path = view.lexer->source.source_path,
         };
         usize visible_offset = 0;
-        if (!lex_line_col_to_offset(
-                visible_source, line, col, &visible_offset)) {
+        if (!lex_utf16_to_offset(visible_source, line, col, &visible_offset)) {
             return false;
         }
         *out_offset = visible_start + visible_offset;
-    } else if (!lex_line_col_to_offset(
+    } else if (!lex_utf16_to_offset(
                    view.lexer->source, line, col, out_offset)) {
         return false;
     }
@@ -6006,10 +6005,10 @@ internal JsonValue* lsp_source_import_definition(LspState*         state,
     }
     NerdSource source = {.source = view.doc->source, .source_path = uri};
     usize      offset = 0;
-    if (!lex_line_col_to_offset(source,
-                                (u32)json_integer(line),
-                                (u32)json_integer(column),
-                                &offset)) {
+    if (!lex_utf16_to_offset(source,
+                             (u32)json_integer(line),
+                             (u32)json_integer(column),
+                             &offset)) {
         return NULL;
     }
     ErrorRenderMode previous_mode = error_system_mode();

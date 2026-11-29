@@ -770,13 +770,13 @@ error_make_lsp_range(Arena* arena, NerdSource source, ErrorSpan span)
     u32 end_line     = 0;
     u32 end_col      = 0;
 
-    lex_offset_to_line_col(source, span.start, &start_line, &start_col);
+    lex_offset_to_utf16(source, span.start, &start_line, &start_col);
 
     usize end_offset = span.end;
     if (end_offset <= span.start) {
         end_offset = MIN(span.start + 1, source.source.count);
     }
-    lex_offset_to_line_col(source, end_offset, &end_line, &end_col);
+    lex_offset_to_utf16(source, end_offset, &end_line, &end_col);
 
     json_object_set_number(start, arena, "line", (f64)start_line);
     json_object_set_number(start, arena, "character", (f64)start_col);

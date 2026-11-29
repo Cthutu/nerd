@@ -14,7 +14,7 @@ lsp_document_link_position(Arena* arena, NerdSource source, usize offset)
 {
     u32 line = 0;
     u32 col  = 0;
-    if (!lex_offset_to_line_col(source, offset, &line, &col)) {
+    if (!lex_offset_to_utf16(source, offset, &line, &col)) {
         return NULL;
     }
 

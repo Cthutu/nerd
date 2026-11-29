@@ -189,4 +189,15 @@ bool   lex_line_col_to_offset(NerdSource source,
                               u32        col,
                               usize*     out_offset);
 
+// Protocol coordinates are UTF-16 units; compiler/source spans remain bytes.
+bool lex_offset_to_utf16(NerdSource source,
+                         usize      offset,
+                         u32*       out_line,
+                         u32*       out_col);
+bool lex_utf16_to_offset(NerdSource source,
+                         u32        line,
+                         u32        col,
+                         usize*     out_offset);
+u32  lex_utf16_length(string source);
+
 string token_kind_to_string(TokenKind token);

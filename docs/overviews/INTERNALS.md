@@ -2014,3 +2014,7 @@ Array indexing recognises the built-in `box[T]` constructor only when the
 indexed target is a symbol reference. For an AST field node, `a` is the base
 expression index and `b` is the field symbol; never interpret its base as an
 interned symbol handle. Ordinary array-field indexing remains a value operation.
+
+LSP positions use the lexer’s explicit UTF-16 conversion helpers, separate from
+compiler byte-coordinate helpers. Diagnostics in LSP format share this conversion;
+normal JSON/text compiler diagnostics retain their existing source coordinates.

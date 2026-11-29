@@ -307,3 +307,15 @@ help expose the flattened callable signature set without exposing private
 implementation names through an imported public compound. Once a call or
 function-value use resolves, definition navigation follows the selected
 concrete member and semantic highlighting remains function-like.
+
+## Position encoding
+
+The server uses the LSP default UTF-16 encoding. Incoming positions (including
+incremental changes) and outgoing ranges, diagnostics and semantic-token
+columns/lengths count UTF-16 code units. Non-BMP scalars occupy two units; UTF-8
+byte lengths and terminal display widths do not determine protocol columns.
+Compiler lexer spans and ordinary CLI diagnostic columns retain byte offsets.
+
+The JSON transport combines escaped UTF-16 surrogate pairs into one UTF-8 scalar
+before source analysis; escaped and literal non-BMP text therefore share positions.
+Unpaired JSON surrogates are rejected rather than stored as invalid UTF-8.
