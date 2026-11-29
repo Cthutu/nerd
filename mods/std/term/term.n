@@ -1375,6 +1375,10 @@ term_csi_final_key :: fn (final: u8) -> ?TermScanCode {
         'D'   => ArrowLeft
         'F'   => End
         'H'   => Home
+        'P'   => F1
+        'Q'   => F2
+        'R'   => F3
+        'S'   => F4
         else  => nil
     }
 }
@@ -1387,6 +1391,10 @@ term_csi_tilde_key :: fn (number: u32) -> ?TermScanCode {
         4     => End
         5     => PageUp
         6     => PageDown
+        11    => F1
+        12    => F2
+        13    => F3
+        14    => F4
         15    => F5
         17    => F6
         18    => F7
@@ -2023,4 +2031,43 @@ test "partial Kitty flags do not overclaim keyboard capabilities" {
     assert term_keyboard_caps.kitty_flags == 31.as(u32)
     term_test_keyboard_reply("?1;2", final = 'c')
     assert term_keyboard_caps.kitty_flags == 31.as(u32)
+}
+
+test "F1 to F4 decode SS3 CSI and tilde forms with enhanced actions" {
+    scratch : arena
+    defer scratch.done()
+    finals                   := "PQRS"
+    keys   : [4]TermScanCode = [F1, F2, F3, F4]
+
+    for index in [0 .. keys.count] {
+        assert term_ss3_key(finals[index]) == keys[index]
+        assert term_csi_final_key(finals[index]) == keys[index]
+        term_test_csi_action("",
+                             finals[index],
+                             keys[index],
+                             TermKeyAction.Press,
+                             0)
+        term_test_csi_action(scratch.pr($"{11 + index}"),
+                             '~',
+                             keys[index],
+                             TermKeyAction.Press,
+                             0)
+        for event_type in [1.as(u32), 2, 3] {
+            action := on event_type^ {
+                2     => TermKeyAction.Repeat
+                3     => TermKeyAction.Release
+                else  => TermKeyAction.Press
+            }
+            term_test_csi_action(scratch.pr($"1;8:{event_type^}"),
+                                 finals[index],
+                                 keys[index],
+                                 action,
+                                 TERM_MOD_SHIFT | TERM_MOD_ALT | TERM_MOD_CONTROL)
+            term_test_csi_action(scratch.pr($"{11 + index};8:{event_type^}"),
+                                 '~',
+                                 keys[index],
+                                 action,
+                                 TERM_MOD_SHIFT | TERM_MOD_ALT | TERM_MOD_CONTROL)
+        }
+    }
 }

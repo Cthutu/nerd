@@ -99,6 +99,11 @@ ignore releases for command execution while still handling repeats as intended.
 Pasted or legacy input may produce
 a character whose scan code is `Unknown`.
 
+F1–F4 accept SS3 (`ESC O P` through `ESC O S`), CSI finals (`ESC [ P`
+through `ESC [ S`, including modifier/action parameters), and the traditional
+CSI `11~`–`14~` forms. These all produce the same physical scan codes; enhanced
+CSI reports retain their modifiers and press/repeat/release actions.
+
 The event slice is borrowed from `std.term` and remains valid only during the
 callback.
 
