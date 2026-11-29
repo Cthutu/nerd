@@ -19459,6 +19459,27 @@ internal bool sema_seed_local_type_from_expected(const Lexer* lexer,
         return true;
     }
 
+    // Slices have a result type fixed by their target; a return context cannot
+    // turn them into an untyped literal. Infer their bounds with the ordinary
+    // body walk, after enclosing pattern/loop bindings have acquired types.
+    u32 value_index = sema_unwrap_expr_node(ast, local->value_node_index);
+    for (u32 depth = 0; depth < array_count(ast->nodes); ++depth) {
+        const AstNode* value = &ast->nodes[value_index];
+        if (value->kind == AK_Slice) {
+            return true;
+        }
+        if (value->kind != AK_SymbolRef) {
+            break;
+        }
+        u32 source = sema->node_local_indices[value_index];
+        if (source == sema_no_local() ||
+            sema->locals[source].value_node_index == sema_no_decl()) {
+            break;
+        }
+        value_index =
+            sema_unwrap_expr_node(ast, sema->locals[source].value_node_index);
+    }
+
     if (!sema_local_value_is_contextual_plex_literal(
             ast, sema, local->value_node_index, expected_type)) {
         u32 natural_type = sema_no_type();

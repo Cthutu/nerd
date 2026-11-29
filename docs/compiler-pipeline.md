@@ -22,6 +22,11 @@ The front end returns `FrontEndState`, which contains:
 - `Sema`
 - `Hir`
 
+Early return-context seeding leaves slice initialisers to the ordinary body
+walk: their result type is fixed by the target, while their bounds can refer to
+pattern or loop bindings whose types are established during that walk. Slice
+bound validation still runs normally.
+
 This ordering is important. The parser stays syntax-only, semantic analysis
 resolves names and types, and HIR generation lowers from semantic results rather
 than raw syntax guesses.
