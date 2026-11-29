@@ -9,9 +9,9 @@ implementation details.
 The current implementation is intentionally simple:
 
 - interpolated strings with only compile-time parts lower to string literals
-- runtime interpolated strings are backed by the global temporary string arena
+- runtime interpolated strings are backed by the thread-local temporary string arena
 - lowering is explicit in HIR and LLVM
-- the C runtime uses a global append-only arena-backed builder
+- the C runtime uses a thread-local append-only arena-backed builder
 - conversion support includes built-in values and `Display.show` for types that
   implement the canonical `core.Display` trait
 
@@ -50,13 +50,28 @@ The runtime provides:
 - `nrt_arena_pr(...)` and `nrt_arena_prn(...)` for placing finished strings in
   a selected arena
 
-The `nrt_to_string_<type>` helpers currently use straightforward C formatting and a
-shared scratch buffer, then `nrt_string_builder_append_string(...)` copies the
-result into the arena.
+Integer `nrt_to_string_<type>` helpers use runtime-owned decimal conversion,
+including unsigned arithmetic for the signed minimum. Each helper has its own
+thread-local scratch buffer. Linux floating-point and variadic formatting uses
+`data/nfmt.h`, not libc; other platforms retain `snprintf`/`vsnprintf`. Binary64
+values become exact decimal integer coefficients before ties-to-even rounding,
+including subnormals, signed zero and carry across exponent boundaries. The
+builder copies borrowed results before scratch storage is reused.
+
+Linux `VaList.format` is locale-independent (decimal point `.`), with integer
+`d/i/u/o/x/X`, string `s`, byte `c`, pointer `p`, count `n`, float `f/F/e/E/g/G/a/A`
+and literal `%` conversions. It supports the ordinary sign/space/alternate/
+left/zero flags, numeric or `*` width/precision and scalar integer lengths
+`hh/h/l/ll/z/t/j`. Formatting measures and renders copies, without consuming the
+original cursor. Invalid/overflowing formats return an empty result; positional,
+wide-character and long-double conversions are not supported. It uses nearest/
+ties-to-even rounding rather than a foreign floating-point environment. The
+maths/formatting differential oracles are hosted tests, not executable dependencies.
 
 The runtime is compiled to an object file by the build system and embedded in
 the compiler binary. During executable builds the backend writes that object
-beside the temporary `.link.ll` file and links both with clang. Runtime helpers
+beside the temporary `.link.ll` file and links the generated object and runtime
+with the platform LLVM linker. Runtime helpers
 use pointer/scalar parameters for Nerd strings rather than passing or returning
 string structs by value, so the same generated LLVM works with both MSVC-style
 and Unix-style C ABIs.

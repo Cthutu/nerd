@@ -38,6 +38,7 @@ def make_plan(root=ROOT, profile='all', *, network=False, nexus=False,
         ('dist', 'harness', 'build/test_dist.py'),
         ('clean', 'harness', 'build/test_clean.py'),
         ('memory', 'memory', 'build/test_memory.py'),
+        ('runtime-foundation', 'runtime', 'build/test_runtime_foundation.py'),
         ('runtime-threads', 'threads', 'build/test_runtime_threads.py'),
         ('threads', 'threads', 'build/test_threads.py'),
         ('benchmark-accounting', 'harness', 'build/test_benchmark_usage.py'),
@@ -64,8 +65,12 @@ def make_plan(root=ROOT, profile='all', *, network=False, nexus=False,
         else:
             add('fixtures' if mode == 'debug' else 'fixtures-release', 'fixtures', mode,
                 [python, 'build/test.py', '--nerd', compiler, *fixture_args], needs, fixture=True)
+        if sys.platform.startswith('linux'):
+            add('libc-free-' + mode, 'runtime', mode,
+                [python, 'build/test_libc_free.py', '--nerd', compiler], needs)
         add('doctor-' + mode, 'toolchain', mode, [compiler, 'doctor'], needs)
         add('docs-' + mode, 'docs', mode, [python, 'build/test_docs.py', '--nerd', compiler], needs)
+        add('term-' + mode, 'term', mode, [python, 'build/test_term.py', '--nerd', compiler], needs)
         add('frame-' + mode, 'frame', mode, [python, 'build/test_frame.py', '--nerd', compiler], needs)
         add('stdlib-capabilities-' + mode, 'capabilities', mode,
             [python, 'tests/stdlib-capabilities/check_capabilities.py', '--compiler', compiler], needs)

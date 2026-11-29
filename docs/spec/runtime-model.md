@@ -192,13 +192,51 @@ It owns the source-level allocation API and an explicit leak-reporting command,
 while compiler-generated dynamic-array and arena operations use the same
 low-level allocation substrate.
 
+## Standard Streams
+
+On Linux x86-64/AArch64, core `pr`/`prn` and `epr`/`eprn` write bytes directly
+to descriptors 1 and 2, without libc buffering. Interrupted and short writes are
+retried; other errors end that output operation without an error result from
+the void print helpers. SIGPIPE follows the process's kernel signal policy.
+Foreign libc FILE streams do not share runtime buffering: mixed stdio/descriptor
+access requires explicit foreign flushing/synchronisation.
+
+The runtime `nrt_read_line` helper serialises its own Linux readers. It returns
+bytes before LF, CRLF or CR, discards excess bytes when the destination is full,
+and consumes one line even for a zero-capacity destination. It does not bulk
+read ahead; handling CR can retain one byte of lookahead. EOF or an error other
+than EINTR ends the current read. This helper is distinct from `std.io.input`.
+
 ## Core Lifecycle
 
-Executable startup first initialises module globals, then automatically calls
+Runtime-only Linux executables use independent `_start`, initial-stack metadata,
+TLS and canary setup; recommended C `--copts` selects the same substrate. They
+link as fixed-address ET_EXEC without libc, a loader or default runtime libraries.
+Page size comes from validated kernel `AT_PAGESZ`; policy flags for `NO_COLOR` and
+`TERM` are copied before constructors. TLS initial images/alignment come from
+`PT_TLS`; canaries come from `AT_RANDOM`. Threads own kernel clone/futex resources
+and fresh TLS, and public Linux syscall/socket error codes are thread-local.
+Hosted/foreign-library outputs and manual C without its recommended options
+retain hosted metadata/TLS. Executable builds use libc only for source FFI
+requirements, without user-facing startup switches. Native AArch64 remains unvalidated.
+
+Executable startup then initialises module globals, then automatically calls
 the private `core_init` hook before calling the program's `main`. After every
 normal return from `main`, the generated entry wrapper calls `core_done` before
 returning the exit status to the host. Non-returning termination such as
-`abort` does not run normal shutdown.
+`abort` does not run normal shutdown. On Linux x86-64/AArch64, source `abort`,
+failed assertions and runtime status-127 failures terminate the whole process
+with `exit_group`, even if raised by a worker. They do not run foreign `atexit`
+callbacks or flush foreign libc streams. Independent normal returns run fini
+arrays then exit through the kernel; hosted outputs retain CRT shutdown. Internal signal-based failures, such as invalid string slicing, use a
+separate SIGABRT path. On Linux x86-64/AArch64 the runtime unblocks SIGABRT in
+the calling thread and sends it there. If the signal is ignored or its handler
+returns, the runtime restores the default disposition, unblocks and sends it
+again. A signal-handler escape remains possible, as with C `abort`. If signal
+syscalls cannot terminate the process, the fallback exits with status 127. The
+runtime's hidden compiler stack-check failure hook diagnoses stack corruption
+and uses this same signal path; stack canary storage/initialisation remains
+host-runtime-owned.
 
 For an optional `main`, absence returns status 1 silently; presence returns 0
 for `?void` or the `?i32` payload. Result `main` returns (`void\E`, `i32\E`)

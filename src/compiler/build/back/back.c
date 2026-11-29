@@ -15,6 +15,9 @@
 #endif
 #include <stdio.h>
 #include <stdlib.h>
+#if OS_LINUX
+#    include <elf.h>
+#endif
 
 #include <compiler/build/back/back.h>
 #include <compiler/build/back/llvm_runtime.h>
@@ -55,16 +58,56 @@ internal cstr back_end_cstr(Arena* arena, string text)
     return copy;
 }
 
+internal bool back_end_hir_extern_is_referenced(const Hir* hir,
+                                                u32        external_symbol)
+{
+    for (u32 b = 0; b < array_count(hir->bindings); ++b) {
+        const HirBinding* binding = &hir->bindings[b];
+        u32               symbol  = U32_MAX;
+        if (binding->kind == HIR_BINDING_Function &&
+            binding->target_index < array_count(hir->functions)) {
+            const HirFunction* function =
+                &hir->functions[binding->target_index];
+            if (function->kind == HIR_FUNCTION_Ffi) {
+                symbol = function->ffi_symbol_handle;
+            }
+        } else if (binding->kind == HIR_BINDING_Import &&
+                   binding->target_index < array_count(hir->imports)) {
+            symbol = hir->imports[binding->target_index].ffi_symbol_handle;
+        }
+        if (symbol != external_symbol) {
+            continue;
+        }
+        for (u32 e = 0; e < array_count(hir->exprs); ++e) {
+            const HirExpr* expr = &hir->exprs[e];
+            if ((expr->kind == HIR_EXPR_LocalRef &&
+                 ((expr->ref_kind == HIR_REF_Binding && expr->ref_index == b) ||
+                  (expr->ref_kind == HIR_REF_Decl &&
+                   expr->symbol_handle == binding->symbol_handle))) ||
+                (expr->kind == HIR_EXPR_Field &&
+                 expr->symbol_handle == binding->symbol_handle)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 internal void back_end_append_hir_extern_link_flags(StringBuilder* link_flags,
                                                     const ProgramInfo* program,
-                                                    cstr separator)
+                                                    cstr separator,
+                                                    bool include_exports)
 {
+    Array(string) included = NULL;
     for (u32 module_index = 0; module_index < array_count(program->modules);
          ++module_index) {
         const Hir* hir = &program->modules[module_index].front_end.hir;
         for (u32 i = 0; i < array_count(hir->externs); ++i) {
-            string library = hir->externs[i].library;
-            if (library.count == 0) {
+            const HirExtern* external = &hir->externs[i];
+            string           library  = external->library;
+            if (library.count == 0 ||
+                (!include_exports && !back_end_hir_extern_is_referenced(
+                                         hir, external->symbol_handle))) {
                 continue;
             }
             if (string_eq(library, s("c")) || string_eq(library, s("nrt"))) {
@@ -76,13 +119,7 @@ internal void back_end_append_hir_extern_link_flags(StringBuilder* link_flags,
             }
 #endif
 #if OS_WINDOWS
-            // The native linker configuration supplies the Windows CRT. Naming
-            // it as an FFI library resolves the DLL for symbol validation, but
-            // there is no matching `ucrtbase.lib` import library, and an
-            // explicit
-            // `-lucrt` clashes with the statically linked `libucrt`. Treat the
-            // CRT like `c`: let the configured runtime libraries provide the
-            // symbols.
+            // The native linker configuration supplies the Windows CRT.
             if (string_eq(library, s("ucrtbase")) ||
                 string_eq(library, s("ucrtbase.dll")) ||
                 string_eq(library, s("ucrt")) ||
@@ -91,32 +128,98 @@ internal void back_end_append_hir_extern_link_flags(StringBuilder* link_flags,
                 continue;
             }
 #endif
-
             bool already_added = false;
-            for (u32 previous_module = 0; previous_module <= module_index;
-                 ++previous_module) {
-                const Hir* previous_hir =
-                    &program->modules[previous_module].front_end.hir;
-                u32 end = previous_module == module_index
-                              ? i
-                              : (u32)array_count(previous_hir->externs);
-                for (u32 j = 0; j < end; ++j) {
-                    if (string_eq(previous_hir->externs[j].library, library)) {
-                        already_added = true;
-                        break;
-                    }
-                }
-                if (already_added) {
+            for (u32 j = 0; j < array_count(included); ++j) {
+                if (string_eq(included[j], library)) {
+                    already_added = true;
                     break;
                 }
             }
             if (!already_added) {
+                array_push(included, library);
                 sb_format(
                     link_flags, "%s-l" STRINGP, separator, STRINGV(library));
             }
         }
     }
+    array_free(included);
 }
+
+#if OS_LINUX
+// Inspect the linked result, not the declaration catalogue: unused FFI imports
+// must not make an otherwise independent executable hosted.
+internal int back_end_linux_dynamic_dependencies(cstr path)
+{
+    FILE* file = fopen(path, "rb");
+    if (!file) {
+        return -1;
+    }
+    Elf64_Ehdr header;
+    int        result = -1;
+    if (fread(&header, sizeof(header), 1, file) != 1 ||
+        memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+        header.e_ident[EI_CLASS] != ELFCLASS64 || header.e_type != ET_EXEC ||
+        header.e_phentsize != sizeof(Elf64_Phdr)) {
+        goto done;
+    }
+    result = 0;
+    for (u32 i = 0; i < header.e_phnum; ++i) {
+        Elf64_Phdr ph;
+        if (fseek(file, (long)(header.e_phoff + i * sizeof(ph)), SEEK_SET) !=
+                0 ||
+            fread(&ph, sizeof(ph), 1, file) != 1) {
+            result = -1;
+            break;
+        }
+        if (ph.p_type != PT_DYNAMIC) {
+            continue;
+        }
+        if (fseek(file, (long)ph.p_offset, SEEK_SET) != 0) {
+            result = -1;
+            break;
+        }
+        for (u64 n = 0; n < ph.p_filesz / sizeof(Elf64_Dyn); ++n) {
+            Elf64_Dyn dyn;
+            if (fread(&dyn, sizeof(dyn), 1, file) != 1) {
+                result = -1;
+                break;
+            }
+            if (dyn.d_tag == DT_NEEDED) {
+                result = 1;
+                break;
+            }
+            if (dyn.d_tag == DT_NULL) {
+                break;
+            }
+        }
+        break;
+    }
+    // Standalone startup does not implement IFUNC/static-PIE relocation. An
+    // allocated relocation table must take the hosted path, never run
+    // half-init.
+    if (result == 0 && header.e_shentsize == sizeof(Elf64_Shdr)) {
+        for (u32 i = 0; i < header.e_shnum; ++i) {
+            Elf64_Shdr sh;
+            if (fseek(file,
+                      (long)(header.e_shoff + i * sizeof(sh)),
+                      SEEK_SET) != 0 ||
+                fread(&sh, sizeof(sh), 1, file) != 1) {
+                result = -1;
+                break;
+            }
+            if (sh.sh_size && (sh.sh_flags & SHF_ALLOC) &&
+                (sh.sh_type == SHT_RELA || sh.sh_type == SHT_REL ||
+                 sh.sh_type == 19)) {
+                result = 1;
+                break;
+            }
+        }
+    }
+done:
+    fclose(file);
+    return result;
+}
+#endif
 
 internal bool back_end_write_text_file(cstr path, string text)
 {
@@ -894,11 +997,10 @@ internal bool back_end_render_llvm_modules(Arena*                    arena,
     return true;
 }
 
-// Direct LLVM toolchain. The host SDK supplies CRT objects and system
-// libraries; Nerd never uses a C compiler driver to discover or invoke these
-// tools.
-internal bool
-back_end_run_tool(Arena* arena, string command, cstr ir, cstr runtime)
+// Direct LLVM toolchain. Only hosted links require the host CRT/system
+// libraries. Capture speculative native links through the same profiling path
+// without publishing diagnostics until the runtime policy has been decided.
+internal ShellResult back_end_capture_tool(Arena* arena, string command)
 {
     TimingProbe probe  = timing_probe_begin();
     ShellResult result = shell_capture(back_end_cstr(arena, command), arena);
@@ -912,6 +1014,13 @@ back_end_run_tool(Arena* arena, string command, cstr ir, cstr runtime)
     memcpy(tool, command.data, count);
     timing_probe_end(
         probe, "tool", tool, (string){0}, result.exit_code == 0, 0);
+    return result;
+}
+
+internal bool
+back_end_run_tool(Arena* arena, string command, cstr ir, cstr runtime)
+{
+    ShellResult result = back_end_capture_tool(arena, command);
     return result.exit_code == 0 || back_end_report_llvm_tool_failure(
                                         arena, result, command, ir, runtime);
 }
@@ -970,6 +1079,9 @@ internal bool back_end_compile_object(Arena*                    arena,
     string command =
         string_format(arena,
                       "llc --mtriple=%s -filetype=obj -relocation-model=pic "
+#if OS_LINUX
+                      "-function-sections -data-sections "
+#endif
                       "-O%s -o \"%s\" \"%s\"",
                       triple,
                       artifacts->release ? "2" : "0",
@@ -1145,7 +1257,7 @@ internal bool back_end_link_native(Arena*                    arena,
 #if OS_WINDOWS
     StringBuilder libraries = {0};
     sb_init(&libraries, arena);
-    back_end_append_hir_extern_link_flags(&libraries, program, " ");
+    back_end_append_hir_extern_link_flags(&libraries, program, " ", shared);
     string flags = sb_to_string(&libraries);
     sb_init(&command, arena);
     sb_format(&command,
@@ -1180,6 +1292,54 @@ internal bool back_end_link_native(Arena*                    arena,
             &command, " \"%.*s.lib\"", (int)(i - start), flags.data + start);
     }
 #elif OS_LINUX
+    if (!shared) {
+        sb_init(&command, arena);
+        sb_format(&command,
+                  "ld.lld --gc-sections --as-needed --no-dynamic-linker -e "
+                  "_start -o \"%s\" \"%s\" \"%s\"",
+                  artifacts->binary_path,
+                  object,
+                  runtime);
+        if (!back_end_append_library_paths(&command, program, false)) {
+            return false;
+        }
+#    if ARCH_X86_64
+        sb_append_cstr(&command,
+                       " -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu "
+                       "-L/usr/lib64 -L/lib64");
+#    elif ARCH_ARM64
+        sb_append_cstr(&command,
+                       " -L/usr/lib/aarch64-linux-gnu -L/lib/aarch64-linux-gnu "
+                       "-L/usr/lib64 -L/lib64");
+#    endif
+        sb_append_cstr(&command, " -L/usr/lib -L/lib");
+        back_end_append_hir_extern_link_flags(&command, program, " ", shared);
+        ShellResult native =
+            back_end_capture_tool(arena, sb_to_string(&command));
+        if (native.exit_code == 0) {
+            int dependencies =
+                back_end_linux_dynamic_dependencies(artifacts->binary_path);
+            if (dependencies < 0) {
+                return error_runtime("Cannot inspect linked ELF executable");
+            }
+            if (dependencies == 0) {
+                goto linked;
+            }
+        }
+        // A real foreign-library reference requires its hosted TLS/CRT ABI.
+        // Never use a static libc archive to disguise this boundary.
+        if (!cgen_requires_hosted_libraries(program)) {
+            if (native.exit_code == 0) {
+                return error_runtime("Executable requires foreign libraries or "
+                                     "hosted relocations in libc-free mode");
+            }
+            return back_end_report_llvm_tool_failure(
+                arena, native, sb_to_string(&command), ir, runtime);
+        }
+        if (!back_end_llvm_runtime_write_pic_object(runtime)) {
+            return false;
+        }
+    }
     cstr crt = back_end_linux_crt_dir(arena);
     if (!crt) {
         return error_runtime("Cannot find native CRT objects; install the libc "
@@ -1215,7 +1375,7 @@ internal bool back_end_link_native(Arena*                    arena,
         sb_format(&command, " --dynamic-linker \"%s\" \"%s\"", loader, start);
     }
     sb_format(&command, " \"%s\" \"%s\" \"%s\"", init, object, runtime);
-    back_end_append_hir_extern_link_flags(&command, program, " ");
+    back_end_append_hir_extern_link_flags(&command, program, " ", shared);
     sb_format(&command, " -lc -lm -l:libgcc_s.so.1 \"%s\"", fini);
 #elif OS_MACOS
     ShellResult sdk =
@@ -1241,13 +1401,16 @@ internal bool back_end_link_native(Arena*                    arena,
     if (!back_end_append_library_paths(&command, program, false)) {
         return false;
     }
-    back_end_append_hir_extern_link_flags(&command, program, " ");
+    back_end_append_hir_extern_link_flags(&command, program, " ", shared);
 #else
     return error_runtime("Direct LLVM linking is not configured for this host");
 #endif
     if (!back_end_run_tool(arena, sb_to_string(&command), ir, runtime)) {
         return false;
     }
+#if OS_LINUX
+linked:
+#endif
     path_remove(object);
 #if OS_POSIX
     if (!shared && chmod(artifacts->binary_path, 0755) != 0) {
@@ -1344,15 +1507,14 @@ bool back_end_doctor(void)
     cstr crt    = back_end_linux_crt_dir(&arena);
     bool crt_ok = crt && path_exists(path_join(&arena, crt, "Scrt1.o")) &&
                   path_exists(path_join(&arena, crt, "crtn.o"));
-    prn("[%s] libc startup objects%s",
-        crt_ok ? "OK" : "ERROR",
-        crt_ok ? "" : " — install libc development files or set NERD_CRT_DIR");
+    prn("[INFO] optional hosted libc startup objects: %s",
+        crt_ok ? "available"
+               : "unavailable (only foreign FFI builds need them)");
     bool loader_ok =
         back_end_linux_loader() && path_exists(back_end_linux_loader());
-    prn("[%s] dynamic loader%s",
-        loader_ok ? "OK" : "ERROR",
-        loader_ok ? "" : " — set NERD_DYNAMIC_LINKER to the host loader");
-    ok = crt_ok && loader_ok && ok;
+    prn("[INFO] optional hosted dynamic loader: %s",
+        loader_ok ? "available"
+                  : "unavailable (only foreign FFI builds need it)");
 #elif OS_MACOS
     ShellResult sdk =
         shell_capture("xcrun --sdk macosx --show-sdk-path", &arena);
@@ -1402,7 +1564,7 @@ bool back_end_doctor(void)
             ProgramInfo program = {0};
             ok                  = back_end_write_text_file(
                                       ir, s("define i32 @main() { ret i32 0 }\n")) &&
-                                  back_end_llvm_runtime_write_pic_object(runtime) &&
+                                  back_end_llvm_runtime_write_executable_object(runtime) &&
                                   back_end_link_native(
                                       &arena, &program, &artifacts, ir, runtime, false);
             if (ok) {
@@ -1664,8 +1826,11 @@ internal bool back_end_emit_llvm_artifacts(const ProgramInfo*        program,
         memory_before = compiler_memory_profile_begin();
         timing_start  = back_end_timing_begin(timing);
         bool wrote_runtime =
-            (artifacts->output_kind == NERD_BUILD_OUTPUT_SharedLibrary ||
-             artifacts->output_kind == NERD_BUILD_OUTPUT_Executable)
+            artifacts->output_kind == NERD_BUILD_OUTPUT_Executable
+                ? back_end_llvm_runtime_write_executable_object(
+                      runtime_object_path)
+            : (artifacts->output_kind == NERD_BUILD_OUTPUT_SharedLibrary ||
+               artifacts->output_kind == NERD_BUILD_OUTPUT_Executable)
                 ? back_end_llvm_runtime_write_pic_object(runtime_object_path)
                 : back_end_llvm_runtime_write_object(runtime_object_path);
         if (!wrote_runtime) {
@@ -1770,6 +1935,20 @@ internal bool back_end_print_c_options(const ProgramInfo*        program,
         sb_append_cstr(&flags, " -fPIC");
 #endif
     }
+#if OS_LINUX
+    if (artifacts->output_kind == NERD_BUILD_OUTPUT_Executable) {
+        bool foreign = cgen_requires_hosted_libraries(program);
+        if (!foreign) {
+            sb_append_cstr(&flags, " -DNRT_LINUX_EXECUTABLE=1");
+            sb_append_cstr(
+                &flags,
+                " -DNRT_FREESTANDING=1 -ffreestanding -fno-builtin "
+                "-ftls-model=local-exec -fstack-protector-strong "
+                "-ffunction-sections -fdata-sections -nostdlib -no-pie "
+                "-Wl,--gc-sections,--as-needed,--no-dynamic-linker,-e,_start");
+        }
+    }
+#endif
 #if OS_WINDOWS
     if (artifacts->output_kind == NERD_BUILD_OUTPUT_Executable &&
         program->windowed) {
@@ -1781,7 +1960,11 @@ internal bool back_end_print_c_options(const ProgramInfo*        program,
             arena_done(&arena);
             return false;
         }
-        back_end_append_hir_extern_link_flags(&flags, program, " ");
+        back_end_append_hir_extern_link_flags(
+            &flags,
+            program,
+            " ",
+            artifacts->output_kind == NERD_BUILD_OUTPUT_SharedLibrary);
     }
     string output = sb_to_string(&flags);
     bool   ok = fwrite(output.data, 1, output.count, stdout) == output.count &&

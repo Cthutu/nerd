@@ -87,10 +87,10 @@ internal bool lsp_semantic_visible_range(const LspDeclarationView* view,
     }
 
     out_range->end_offset = out_range->start_offset + view->source.count;
-    if (!lex_offset_to_line_col(analysed,
-                                out_range->start_offset,
-                                &out_range->start_line,
-                                &out_range->start_col)) {
+    if (!lex_offset_to_utf16(analysed,
+                             out_range->start_offset,
+                             &out_range->start_line,
+                             &out_range->start_col)) {
         return false;
     }
 
@@ -640,12 +640,14 @@ void lsp_handle_semantic_tokens_full(LspState* state, const LspMessage* message)
 
         u32  line  = 0;
         u32  start = 0;
-        bool ok    = lex_offset_to_line_col(
+        bool ok    = lex_offset_to_utf16(
             view.lexer->source, token->offset, &line, &start);
         ASSERT(ok, "Expected valid token offset");
         UNUSED(ok);
 
-        u32 length = (u32)(end - token->offset);
+        u32 length = lex_utf16_length(
+            string_from(view.lexer->source.source.data + token->offset,
+                        end - token->offset));
         if (line == visible.start_line) {
             start -= visible.start_col;
         }

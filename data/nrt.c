@@ -5,8 +5,16 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
-#ifndef NDEBUG
 #include <stdatomic.h>
+#if defined(__linux__)
+#ifndef NRT_FORMAT_INCLUDED
+#include "nfmt.h"
+#endif
+#define NRT_FORMAT nrt_format
+#define NRT_VFORMAT nrt_vformat
+#else
+#define NRT_FORMAT snprintf
+#define NRT_VFORMAT vsnprintf
 #endif
 #if defined(_WIN32)
 #include <windows.h>
@@ -18,6 +26,119 @@
 #endif
 
 typedef uint8_t u8;
+
+// Keep these primitives runtime-owned. LLVM may otherwise turn their loops back
+// into libc calls, even when the source no longer mentions libc functions.
+#if defined(__clang__)
+#define NRT_NO_BUILTIN __attribute__((no_builtin, no_stack_protector))
+#else
+#define NRT_NO_BUILTIN
+#endif
+
+static NRT_NO_BUILTIN void nrt_bytes_copy(void* destination,
+                                         const void* source,
+                                         size_t count)
+{
+    u8* out = destination;
+    const u8* in = source;
+    for (size_t i = 0; i < count; ++i) out[i] = in[i];
+}
+
+static NRT_NO_BUILTIN void nrt_bytes_move(void* destination,
+                                         const void* source,
+                                         size_t count)
+{
+    u8* out = destination;
+    const u8* in = source;
+    if ((uintptr_t)out <= (uintptr_t)in) {
+        for (size_t i = 0; i < count; ++i) out[i] = in[i];
+    } else {
+        while (count != 0) {
+            --count;
+            out[count] = in[count];
+        }
+    }
+}
+
+static NRT_NO_BUILTIN int nrt_bytes_compare(const void* left,
+                                            const void* right,
+                                            size_t count)
+{
+    const u8* a = left;
+    const u8* b = right;
+    for (size_t i = 0; i < count; ++i) {
+        if (a[i] != b[i]) return (int)a[i] - (int)b[i];
+    }
+    return 0;
+}
+
+static NRT_NO_BUILTIN size_t nrt_cstr_count(const char* text)
+{
+    size_t count = 0;
+    while (text[count] != '\0') ++count;
+    return count;
+}
+
+static NRT_NO_BUILTIN bool nrt_cstr_equal(const char* left, const char* right)
+{
+    size_t count = nrt_cstr_count(left);
+    return count == nrt_cstr_count(right) &&
+           nrt_bytes_compare(left, right, count) == 0;
+}
+
+// These are raw kernel results, not libc's -1/errno convention. Keep the bridge
+// private: the public os.linux syscall API still has its existing error contract.
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+static NRT_NO_BUILTIN intptr_t nrt_linux_syscall6(intptr_t number,
+                                  uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                                  uintptr_t a3, uintptr_t a4, uintptr_t a5)
+{
+#if defined(__x86_64__)
+    register uintptr_t r10 __asm__("r10") = a3;
+    register uintptr_t r8 __asm__("r8") = a4;
+    register uintptr_t r9 __asm__("r9") = a5;
+    intptr_t result;
+    __asm__ volatile("syscall"
+                     : "=a"(result)
+                     : "a"(number), "D"(a0), "S"(a1), "d"(a2),
+                       "r"(r10), "r"(r8), "r"(r9)
+                     : "rcx", "r11", "memory", "cc");
+    return result;
+#else
+    register uintptr_t x0 __asm__("x0") = a0;
+    register uintptr_t x1 __asm__("x1") = a1;
+    register uintptr_t x2 __asm__("x2") = a2;
+    register uintptr_t x3 __asm__("x3") = a3;
+    register uintptr_t x4 __asm__("x4") = a4;
+    register uintptr_t x5 __asm__("x5") = a5;
+    register intptr_t x8 __asm__("x8") = number;
+    __asm__ volatile("svc 0"
+                     : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8)
+                     : "memory", "cc");
+    return (intptr_t)x0;
+#endif
+}
+
+#if defined(__x86_64__)
+enum {
+    NRT_SYS_READ = 0, NRT_SYS_WRITE = 1, NRT_SYS_IOCTL = 16,
+    NRT_SYS_MMAP = 9, NRT_SYS_MPROTECT = 10, NRT_SYS_MUNMAP = 11,
+    NRT_SYS_RT_SIGACTION = 13, NRT_SYS_RT_SIGPROCMASK = 14,
+    NRT_SYS_GETPID = 39, NRT_SYS_GETTID = 186, NRT_SYS_TGKILL = 234,
+    NRT_SYS_EXIT_GROUP = 231
+};
+#else
+enum {
+    NRT_SYS_READ = 63, NRT_SYS_WRITE = 64, NRT_SYS_IOCTL = 29,
+    NRT_SYS_MMAP = 222, NRT_SYS_MPROTECT = 226, NRT_SYS_MUNMAP = 215,
+    NRT_SYS_RT_SIGACTION = 134, NRT_SYS_RT_SIGPROCMASK = 135,
+    NRT_SYS_GETPID = 172, NRT_SYS_GETTID = 178, NRT_SYS_TGKILL = 131,
+    NRT_SYS_EXIT_GROUP = 94
+};
+#endif
+#define NRT_LINUX_RAW_SYSCALLS 1
+#endif
 
 // Dynamic-array payloads follow this header at a 16-byte boundary. Keep this
 // layout aligned with the native backend's dynamic-array header.
@@ -190,11 +311,132 @@ void nrt_windows_init_stdio(void)
 }
 #endif
 
+// Linux runtime streams are descriptors, not libc FILE objects. Avoid bulk
+// read-ahead: other APIs may also read descriptor zero (CR handling retains one
+// pushback byte). Foreign FILE buffering is separate; callers mixing it with
+// Nerd I/O must synchronise it themselves.
+static void nrt_write_bytes(bool error_stream, const void* data, size_t count)
+{
+    if (data == NULL || count == 0) return;
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    const u8* bytes = data;
+    while (count != 0) {
+        size_t chunk = count > 0x7ffff000u ? 0x7ffff000u : count;
+        intptr_t written = nrt_linux_syscall6(NRT_SYS_WRITE,
+                                              error_stream ? 2 : 1,
+                                              (uintptr_t)bytes, chunk, 0, 0, 0);
+        if (written == -4) continue; // EINTR: no bytes transferred.
+        if (written <= 0) return; // Includes EAGAIN, EBADF and ignored SIGPIPE.
+        bytes += (size_t)written;
+        count -= (size_t)written;
+    }
+#else
+    fwrite(data, 1, count, error_stream ? stderr : stdout);
+#endif
+}
+
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+typedef struct {
+    u8 data[256];
+    size_t count;
+} NrtDiagnostic;
+
+static void nrt_diagnostic_byte(NrtDiagnostic* output, u8 byte)
+{
+    output->data[output->count++] = byte;
+    if (output->count == sizeof(output->data)) {
+        nrt_write_bytes(true, output->data, output->count);
+        output->count = 0;
+    }
+}
+
+// Only the private runtime diagnostic vocabulary, not a printf replacement for
+// user VaList.format: strings, unsigned decimals, widths, left alignment and %%.
+static void nrt_diagnostic_format(const char* format, va_list args)
+{
+    NrtDiagnostic output;
+    output.count = 0;
+    while (*format != '\0') {
+        if (*format != '%') {
+            nrt_diagnostic_byte(&output, (u8)*format++);
+            continue;
+        }
+        ++format;
+        if (*format == '%') {
+            nrt_diagnostic_byte(&output, '%');
+            ++format;
+            continue;
+        }
+        bool left = *format == '-';
+        if (left) ++format;
+        size_t width = 0;
+        if (*format == '*') {
+            int value = va_arg(args, int);
+            if (value < 0) left = true;
+            width = value < 0 ? (size_t)-(int64_t)value : (size_t)value;
+            ++format;
+        } else {
+            while (*format >= '0' && *format <= '9') {
+                width = width * 10 + (size_t)(*format++ - '0');
+            }
+        }
+        enum { NRT_DIAG_INT, NRT_DIAG_SIZE, NRT_DIAG_LLONG } length = NRT_DIAG_INT;
+        if (*format == 'z') {
+            length = NRT_DIAG_SIZE;
+            ++format;
+        } else if (format[0] == 'l' && format[1] == 'l') {
+            length = NRT_DIAG_LLONG;
+            format += 2;
+        }
+        const u8* text;
+        size_t count;
+        u8 digits[20];
+        if (*format == 's' && length == NRT_DIAG_INT) {
+            const char* value = va_arg(args, const char*);
+            text = (const u8*)(value != NULL ? value : "(null)");
+            count = nrt_cstr_count((const char*)text);
+        } else if (*format == 'u') {
+            uint64_t value = length == NRT_DIAG_SIZE ? va_arg(args, size_t)
+                             : length == NRT_DIAG_LLONG ? va_arg(args, unsigned long long)
+                                                      : va_arg(args, unsigned int);
+            size_t cursor = sizeof(digits);
+            do {
+                digits[--cursor] = (u8)('0' + value % 10);
+                value /= 10;
+            } while (value != 0);
+            text = digits + cursor;
+            count = sizeof(digits) - cursor;
+        } else {
+            // A new internal format must be implemented/tested, not silently
+            // misread (which could consume the remaining arguments incorrectly).
+            nrt_write_bytes(true, output.data, output.count);
+            const char* invalid = "[invalid runtime diagnostic format]";
+            nrt_write_bytes(true, invalid, nrt_cstr_count(invalid));
+            return;
+        }
+        ++format;
+        size_t padding = width > count ? width - count : 0;
+        if (!left) {
+            for (size_t i = 0; i < padding; ++i) nrt_diagnostic_byte(&output, ' ');
+        }
+        for (size_t i = 0; i < count; ++i) nrt_diagnostic_byte(&output, text[i]);
+        if (left) {
+            for (size_t i = 0; i < padding; ++i) nrt_diagnostic_byte(&output, ' ');
+        }
+    }
+    nrt_write_bytes(true, output.data, output.count);
+}
+#endif
+
 static void nrt_eprintf(const char* format, ...)
 {
     va_list args;
     va_start(args, format);
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    nrt_diagnostic_format(format, args);
+#else
     vfprintf(stderr, format, args);
+#endif
     va_end(args);
 }
 
@@ -202,44 +444,151 @@ static void nrt_eprintfn(const char* format, ...)
 {
     va_list args;
     va_start(args, format);
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    nrt_diagnostic_format(format, args);
+#else
     vfprintf(stderr, format, args);
+#endif
     va_end(args);
-    nrt_eprintf("\n");
+    nrt_write_bytes(true, "\n", 1);
 }
 
-static void nrt_write_bytes(FILE* stream, const void* data, size_t count)
+// Fatal runtime failures do not unwind Nerd or foreign atexit handlers. All
+// Nerd output is already written; a failure in a worker must stop the process.
+static _Noreturn void nrt_fatal_exit(void)
 {
-    if (data != NULL && count > 0) {
-        fwrite(data, 1, count, stream);
-    }
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    for (;;) nrt_linux_syscall6(NRT_SYS_EXIT_GROUP, 127, 0, 0, 0, 0, 0);
+#else
+    exit(127);
+#endif
 }
+
+// Preserve abort's SIGABRT contract, including blocked/ignored dispositions and
+// a handler that returns. Signal the calling thread, not an arbitrary worker.
+// These are kernel signal layouts, not libc sigset_t/struct sigaction layouts.
+static _Noreturn void nrt_signal_abort(void)
+{
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    enum { NRT_SIGABRT = 6, NRT_SIG_UNBLOCK = 1 };
+    uint64_t mask = UINT64_C(1) << (NRT_SIGABRT - 1);
+    intptr_t process = nrt_linux_syscall6(NRT_SYS_GETPID, 0, 0, 0, 0, 0, 0);
+    intptr_t thread = nrt_linux_syscall6(NRT_SYS_GETTID, 0, 0, 0, 0, 0, 0);
+    nrt_linux_syscall6(NRT_SYS_RT_SIGPROCMASK, NRT_SIG_UNBLOCK,
+                       (uintptr_t)&mask, 0, sizeof(mask), 0, 0);
+    nrt_linux_syscall6(NRT_SYS_TGKILL, (uintptr_t)process, (uintptr_t)thread,
+                       NRT_SIGABRT, 0, 0, 0);
+    // Ignoring SIGABRT or returning from its handler must not resume execution.
+    // Both supported 64-bit kernel ABIs encode SIG_DFL/flags/mask as zero; the
+    // zero padding also covers the optional restorer slot without libc headers.
+    uintptr_t default_action[4] = {0};
+    nrt_linux_syscall6(NRT_SYS_RT_SIGACTION, NRT_SIGABRT,
+                       (uintptr_t)default_action, 0, sizeof(mask), 0, 0);
+    nrt_linux_syscall6(NRT_SYS_RT_SIGPROCMASK, NRT_SIG_UNBLOCK,
+                       (uintptr_t)&mask, 0, sizeof(mask), 0, 0);
+    nrt_linux_syscall6(NRT_SYS_TGKILL, (uintptr_t)process, (uintptr_t)thread,
+                       NRT_SIGABRT, 0, 0, 0);
+    // A syscall sandbox can deny signal delivery. Never return to damaged state.
+    nrt_fatal_exit();
+#else
+    abort();
+#endif
+}
+
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+// Own the compiler ABI failure hook without disabling stack protection. The
+// canary storage/initialisation still belongs to hosted startup for now.
+// Hidden linkage keeps the helper out of the public Nerd shared-library ABI.
+__attribute__((visibility("hidden"), no_stack_protector))
+_Noreturn void __stack_chk_fail(void)
+{
+    nrt_eprintfn("fatal: stack corruption detected");
+    nrt_signal_abort();
+}
+#endif
+
+#if defined(NRT_LINUX_EXECUTABLE)
+#if !defined(NRT_LINUX_RAW_SYSCALLS)
+#error "Linux executable metadata requires a supported raw-syscall target"
+#endif
+
+typedef struct {
+    size_t page_size;
+    bool no_colour;
+    bool dumb_terminal;
+} NrtProcessMetadata;
+
+static NrtProcessMetadata g_nrt_process_metadata;
+
+static NRT_NO_BUILTIN const char* nrt_environment_value(const char* entry, const char* key)
+{
+    while (*key != '\0' && *entry == *key) {
+        ++entry;
+        ++key;
+    }
+    return *key == '\0' && *entry == '=' ? entry + 1 : NULL;
+}
+
+// Accept explicit initial-stack vectors. Copy policy flags, not borrowed strings.
+static NRT_NO_BUILTIN bool nrt_read_process_metadata(const char* const* environment,
+                                      const uintptr_t* auxiliary,
+                                      NrtProcessMetadata* metadata)
+{
+    metadata->page_size = 0;
+    metadata->no_colour = false;
+    metadata->dumb_terminal = false;
+    bool found_no_colour = false;
+    bool found_term = false;
+    for (; *environment != NULL; ++environment) {
+        const char* value = nrt_environment_value(*environment, "NO_COLOR");
+        if (value != NULL && !found_no_colour) {
+            metadata->no_colour = *value != '\0';
+            found_no_colour = true;
+        }
+        value = nrt_environment_value(*environment, "TERM");
+        if (value != NULL && !found_term) {
+            metadata->dumb_terminal = nrt_cstr_equal(value, "dumb");
+            found_term = true;
+        }
+    }
+    // Kernel AT_PAGESZ is authoritative: neither /proc nor a guessed page size.
+    for (; auxiliary[0] != 0; auxiliary += 2) {
+        if (auxiliary[0] != 6) continue; // AT_PAGESZ
+        size_t size = auxiliary[1];
+        if (metadata->page_size != 0 || size == 0 || (size & (size - 1)) != 0) return false;
+        metadata->page_size = size;
+    }
+    return metadata->page_size != 0;
+}
+
+#endif
 
 void nrt_pr(const void* data, size_t count)
 {
-    nrt_write_bytes(stdout, data, count);
+    nrt_write_bytes(false, data, count);
 }
 
 void nrt_epr(const void* data, size_t count)
 {
-    nrt_write_bytes(stderr, data, count);
+    nrt_write_bytes(true, data, count);
 }
 
 void nrt_prn(const void* data, size_t count)
 {
     nrt_pr(data, count);
-    fputc('\n', stdout);
+    nrt_write_bytes(false, "\n", 1);
 }
 
 void nrt_eprn(const void* data, size_t count)
 {
     nrt_epr(data, count);
-    fputc('\n', stderr);
+    nrt_write_bytes(true, "\n", 1);
 }
 
 void nrt_abort(const void* data, size_t count)
 {
     nrt_eprn(data, count);
-    exit(127);
+    nrt_fatal_exit();
 }
 
 void nrt_nerd_assert(bool condition,
@@ -252,10 +601,10 @@ void nrt_nerd_assert(bool condition,
     }
     nrt_eprintf("assertion failed at %s:%u: ", source_path, line);
     if (message != NULL && message->count > 0) {
-        fwrite(message->data, 1, message->count, stderr);
+        nrt_write_bytes(true, message->data, message->count);
     }
     nrt_eprintf("\n");
-    exit(127);
+    nrt_fatal_exit();
 }
 
 bool nrt_string_eq(const NerdString* lhs, const NerdString* rhs)
@@ -269,7 +618,7 @@ bool nrt_string_eq(const NerdString* lhs, const NerdString* rhs)
     if (lhs->count == 0) {
         return true;
     }
-    return memcmp(lhs->data, rhs->data, lhs->count) == 0;
+    return nrt_bytes_compare(lhs->data, rhs->data, lhs->count) == 0;
 }
 
 bool nrt_slice_eq(const void* lhs,
@@ -284,7 +633,7 @@ bool nrt_slice_eq(const void* lhs,
     if (lhs_count == 0) {
         return true;
     }
-    return memcmp(lhs, rhs, lhs_count * element_size) == 0;
+    return nrt_bytes_compare(lhs, rhs, lhs_count * element_size) == 0;
 }
 
 // Bulk assignment checks remain enabled in release builds. Validate before
@@ -293,7 +642,7 @@ void nrt_slice_check(size_t count, size_t start, size_t end)
 {
     if (start > end || end > count) {
         nrt_eprintfn("fatal: slice assignment range out of bounds");
-        exit(127);
+        nrt_fatal_exit();
     }
 }
 
@@ -305,14 +654,14 @@ void nrt_slice_copy(void*       destination,
 {
     if (count != source_count) {
         nrt_eprintfn("fatal: slice assignment lengths differ");
-        exit(127);
+        nrt_fatal_exit();
     }
     if (element_size != 0 && count > SIZE_MAX / element_size) {
         nrt_eprintfn("fatal: slice assignment size overflow");
-        exit(127);
+        nrt_fatal_exit();
     }
     if (count != 0 && element_size != 0) {
-        memmove(destination, source, count * element_size);
+        nrt_bytes_move(destination, source, count * element_size);
     }
 }
 
@@ -323,13 +672,13 @@ void nrt_slice_fill(void*       destination,
 {
     if (element_size != 0 && count > SIZE_MAX / element_size) {
         nrt_eprintfn("fatal: slice assignment size overflow");
-        exit(127);
+        nrt_fatal_exit();
     }
     if (element_size == 0) {
         return;
     }
     for (size_t i = 0; i < count; ++i) {
-        memcpy((u8*)destination + i * element_size, value, element_size);
+        nrt_bytes_copy((u8*)destination + i * element_size, value, element_size);
     }
 }
 
@@ -342,6 +691,8 @@ static size_t nrt_page_size(void)
     SYSTEM_INFO info;
     GetSystemInfo(&info);
     return (size_t)info.dwPageSize;
+#elif defined(NRT_LINUX_EXECUTABLE)
+    return g_nrt_process_metadata.page_size;
 #else
     long page_size = sysconf(_SC_PAGESIZE);
     return page_size > 0 ? (size_t)page_size : 4096;
@@ -360,7 +711,7 @@ static size_t nrt_align_up(size_t value, size_t alignment)
 static void nrt_arena_abort(const char* message)
 {
     nrt_eprintfn("fatal: %s", message);
-    exit(127);
+    nrt_fatal_exit();
 }
 
 static void* nrt_mem_reserve(size_t size, bool writable)
@@ -369,6 +720,13 @@ static void* nrt_mem_reserve(size_t size, bool writable)
     DWORD protect = writable ? PAGE_READWRITE : PAGE_NOACCESS;
     DWORD type    = writable ? MEM_RESERVE | MEM_COMMIT : MEM_RESERVE;
     return VirtualAlloc(NULL, size, type, protect);
+#elif defined(NRT_LINUX_RAW_SYSCALLS)
+    int prot = writable ? PROT_READ | PROT_WRITE : PROT_NONE;
+    intptr_t result = nrt_linux_syscall6(NRT_SYS_MMAP, 0, size, prot,
+                                        MAP_PRIVATE | MAP_ANONYMOUS,
+                                        (uintptr_t)-1, 0);
+    // Linux reserves [-4095, -1] for syscall errors, including ENOMEM.
+    return (uintptr_t)result >= (uintptr_t)-4095 ? NULL : (void*)result;
 #else
     int prot = writable ? PROT_READ | PROT_WRITE : PROT_NONE;
     void* memory =
@@ -384,6 +742,9 @@ static bool nrt_arena_commit(u8* memory, size_t size)
     }
 #if defined(_WIN32)
     return VirtualAlloc(memory, size, MEM_COMMIT, PAGE_READWRITE) != NULL;
+#elif defined(NRT_LINUX_RAW_SYSCALLS)
+    return nrt_linux_syscall6(NRT_SYS_MPROTECT, (uintptr_t)memory, size,
+                              PROT_READ | PROT_WRITE, 0, 0, 0) == 0;
 #else
     return mprotect(memory, size, PROT_READ | PROT_WRITE) == 0;
 #endif
@@ -397,6 +758,8 @@ static void nrt_mem_release(void* memory, size_t size)
 #if defined(_WIN32)
     (void)size;
     VirtualFree(memory, 0, MEM_RELEASE);
+#elif defined(NRT_LINUX_RAW_SYSCALLS)
+    nrt_linux_syscall6(NRT_SYS_MUNMAP, (uintptr_t)memory, size, 0, 0, 0, 0);
 #else
     munmap(memory, size);
 #endif
@@ -405,7 +768,7 @@ static void nrt_mem_release(void* memory, size_t size)
 static void nrt_heap_abort(const char* message)
 {
     nrt_eprintfn("fatal: %s", message);
-    exit(127);
+    nrt_fatal_exit();
 }
 
 static size_t nrt_heap_prefix_size(size_t alignment)
@@ -506,7 +869,7 @@ void* nrt_mem_alloc(size_t size,
     debug->next               = g_nrt_heap_head;
     debug->source_path        = (NerdString){
         .data  = (u8*)source_path,
-        .count = source_path != NULL ? strlen(source_path) : 0,
+        .count = source_path != NULL ? nrt_cstr_count(source_path) : 0,
     };
     debug->requested_size     = size;
     debug->index              = ++g_nrt_heap_next_index;
@@ -541,7 +904,7 @@ void* nrt_array_copy(const void* source,
         nrt_mem_alloc(sizeof(NrtArray) + bytes, 16, source_path, line);
     *result = (NrtArray){.data = result + 1, .count = count, .capacity = count};
     if (bytes != 0) {
-        memcpy(result->data, source, bytes);
+        nrt_bytes_copy(result->data, source, bytes);
     }
     return result;
 }
@@ -570,7 +933,7 @@ void* nrt_mem_realloc(void*       memory,
     size_t old_size = nrt_mem_size(memory);
     void*  result   = nrt_mem_alloc(size, alignment, source_path, line);
     if (result != NULL && old_size > 0 && size > 0) {
-        memcpy(result, memory, old_size < size ? old_size : size);
+        nrt_bytes_copy(result, memory, old_size < size ? old_size : size);
     }
     nrt_mem_free(memory);
     return result;
@@ -693,7 +1056,7 @@ static void nrt_arena_debug_track(NrtArena*   arena,
         .used_size      = (size_t)(arena->current - arena->base),
         .source_path    = (NerdString){
                .data  = (u8*)source_path,
-               .count = source_path != NULL ? strlen(source_path) : 0,
+               .count = source_path != NULL ? nrt_cstr_count(source_path) : 0,
         },
         .index          = ++g_nrt_arena_next_index,
         .line           = line,
@@ -888,7 +1251,7 @@ void nrt_arena_pr(NerdString*       out,
     }
     u8* data = (u8*)nrt_arena_alloc(arena, count, 1, NULL, 0);
     if (count > 0) {
-        memcpy(data, text->data, count);
+        nrt_bytes_copy(data, text->data, count);
     }
     *out = (NerdString){.data = data, .count = count};
 }
@@ -917,7 +1280,7 @@ void nrt_arena_prn(NerdString*       out,
     }
     u8* data = (u8*)nrt_arena_alloc(arena, count + 1, 1, NULL, 0);
     if (count > 0) {
-        memcpy(data, text->data, count);
+        nrt_bytes_copy(data, text->data, count);
     }
     data[count] = '\n';
     *out = (NerdString){.data = data, .count = count + 1};
@@ -945,7 +1308,7 @@ void nrt_string_slice(NerdString* out,
         !string_is_utf8_boundary(value, start) ||
         !string_is_utf8_boundary(value, end)) {
         nrt_eprintfn("fatal: string slice out of bounds");
-        abort();
+        nrt_signal_abort();
     }
 
     *out = (NerdString){.data = value->data + start, .count = end - start};
@@ -967,18 +1330,24 @@ static bool nrt_stderr_supports_colour(void)
     char term[5];
     if (GetEnvironmentVariableA("NO_COLOR", no_colour, sizeof(no_colour)) > 0 ||
         (GetEnvironmentVariableA("TERM", term, sizeof(term)) == 4 &&
-         strcmp(term, "dumb") == 0)) return false;
+         nrt_cstr_equal(term, "dumb"))) return false;
+#elif defined(NRT_LINUX_EXECUTABLE)
+    if (g_nrt_process_metadata.no_colour || g_nrt_process_metadata.dumb_terminal) return false;
 #else
     const char* no_colour = getenv("NO_COLOR");
     const char* term = getenv("TERM");
     if ((no_colour != NULL && no_colour[0] != '\0') ||
-        (term != NULL && strcmp(term, "dumb") == 0)) return false;
+        (term != NULL && nrt_cstr_equal(term, "dumb"))) return false;
 #endif
 #if defined(_WIN32)
     HANDLE handle = nrt_windows_stream_handle(stderr);
     DWORD  mode   = 0;
     return handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) &&
            SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#elif defined(NRT_LINUX_RAW_SYSCALLS)
+    u8 attributes[64]; // Large enough for the kernel TCGETS termios on both ABIs.
+    return nrt_linux_syscall6(NRT_SYS_IOCTL, 2, 0x5401,
+                              (uintptr_t)attributes, 0, 0, 0) == 0;
 #else
     return isatty(STDERR_FILENO) != 0;
 #endif
@@ -986,14 +1355,18 @@ static bool nrt_stderr_supports_colour(void)
 
 void nrt_report_main_error(const NerdString* message)
 {
+#if !defined(NRT_LINUX_RAW_SYSCALLS)
     fflush(stdout);
+#endif
     bool colour = nrt_stderr_supports_colour();
     if (colour) nrt_epr("\033[31m", 5);
     nrt_epr("Error: ", 7);
     if (message != NULL) nrt_epr(message->data, message->count);
     if (colour) nrt_epr("\033[0m", 4);
     nrt_eprn(NULL, 0);
+#if !defined(NRT_LINUX_RAW_SYSCALLS)
     fflush(stderr);
+#endif
 }
 
 #ifndef NDEBUG
@@ -1010,7 +1383,7 @@ static size_t nrt_decimal_width(uint64_t value)
 static void nrt_print_source_location(NerdString source_path, uint32_t line)
 {
     if (source_path.count > 0) {
-        nrt_write_bytes(stderr, source_path.data, source_path.count);
+        nrt_write_bytes(true, source_path.data, source_path.count);
     } else {
         nrt_eprintf("<unknown>");
     }
@@ -1027,8 +1400,8 @@ static void nrt_print_memory_leaks(void)
     size_t heap_bytes      = 0;
     size_t arena_count     = 0;
     size_t arena_committed = 0;
-    size_t index_width     = strlen("index");
-    size_t bytes_width     = strlen("bytes");
+    size_t index_width     = nrt_cstr_count("index");
+    size_t bytes_width     = nrt_cstr_count("bytes");
     for (NrtHeapDebugHeader* allocation = g_nrt_heap_head;
          allocation != NULL;
          allocation = allocation->next) {
@@ -1162,7 +1535,7 @@ static void string_builder_ensure_capacity(size_t needed)
     u8* data = (u8*)nrt_mem_realloc(g_string_builder_data, capacity, 16, NULL, 0);
     if (data == NULL) {
         nrt_eprintfn("fatal: string builder allocation failed");
-        abort();
+        nrt_signal_abort();
     }
     nrt_mem_leak(data);
     g_string_builder_data     = data;
@@ -1185,7 +1558,7 @@ void nrt_string_builder_append_string(const NerdString* str)
     string_builder_ensure_capacity(g_string_builder_cursor + str->count);
 
     if (str->count > 0) {
-        memcpy(g_string_builder_data + g_string_builder_cursor,
+        nrt_bytes_copy(g_string_builder_data + g_string_builder_cursor,
                str->data,
                str->count);
         g_string_builder_cursor += str->count;
@@ -1206,14 +1579,14 @@ void nrt_string_builder_finish_in(NerdString* out, size_t start, NrtArena* arena
     }
     if (start > g_string_builder_cursor) {
         nrt_eprintfn("fatal: invalid string builder mark");
-        abort();
+        nrt_signal_abort();
     }
 
     size_t count = g_string_builder_cursor - start;
     u8*    data  = NULL;
     if (count > 0) {
         data = (u8*)nrt_arena_alloc(arena, count, 1, NULL, 0);
-        memcpy(data, g_string_builder_data + start, count);
+        nrt_bytes_copy(data, g_string_builder_data + start, count);
     }
     *out = (NerdString){.data = data, .count = count};
     g_string_builder_cursor = start;
@@ -1283,20 +1656,31 @@ void nrt_to_string_bool(NerdString* out, bool value)
                  : (NerdString){.data = (u8*)"no", .count = 2};
 }
 
-#define DEF_TO_STRING_INT(name, type, format, cast_type)                       \
-    void nrt_to_string_##name(NerdString* out, type value)                         \
-    {                                                                          \
-        static _Thread_local u8 buffer[64];                                    \
-        int count =                                                            \
-            snprintf((char*)buffer, sizeof(buffer), format, (cast_type)value); \
-        if (out == NULL) {                                                     \
-            return;                                                            \
-        }                                                                      \
-        if (count < 0) {                                                       \
-            *out = (NerdString){0};                                            \
-            return;                                                            \
-        }                                                                      \
-        *out = (NerdString){.data = buffer, .count = (size_t)count};           \
+static void nrt_integer_string(NerdString* out, u8* buffer,
+                                uint64_t value, bool negative)
+{
+    if (out == NULL) return;
+    // Unsigned subtraction also handles INT64_MIN without signed overflow.
+    if (negative) value = (uint64_t)0 - value;
+    u8 reversed[20];
+    size_t count = 0;
+    do {
+        reversed[count++] = (u8)('0' + value % 10);
+        value /= 10;
+    } while (value != 0);
+    size_t cursor = 0;
+    if (negative) buffer[cursor++] = '-';
+    while (count != 0) buffer[cursor++] = reversed[--count];
+    buffer[cursor] = '\0';
+    *out = (NerdString){.data = buffer, .count = cursor};
+}
+
+#define DEF_TO_STRING_INT(name, type, signed_value)                            \
+    void nrt_to_string_##name(NerdString* out, type value)                      \
+    {                                                                         \
+        static _Thread_local u8 buffer[21];                                    \
+        nrt_integer_string(out, buffer, (uint64_t)value,                        \
+                           (signed_value) && (int64_t)value < 0);              \
     }
 
 #define DEF_TO_STRING_FLOAT(name, type)                                        \
@@ -1304,7 +1688,7 @@ void nrt_to_string_bool(NerdString* out, bool value)
     {                                                                          \
         static _Thread_local u8 buffer[64];                                    \
         int count =                                                            \
-            snprintf((char*)buffer, sizeof(buffer), "%g", (double)value);     \
+            NRT_FORMAT((char*)buffer, sizeof(buffer), "%g", (double)value);     \
         if (out == NULL) {                                                     \
             return;                                                            \
         }                                                                      \
@@ -1315,53 +1699,73 @@ void nrt_to_string_bool(NerdString* out, bool value)
         *out = (NerdString){.data = buffer, .count = (size_t)count};           \
     }
 
-DEF_TO_STRING_INT(i8, int8_t, "%d", int)
-DEF_TO_STRING_INT(i16, int16_t, "%d", int)
-DEF_TO_STRING_INT(i32, int, "%d", int)
-DEF_TO_STRING_INT(i64, int64_t, "%lld", long long)
-DEF_TO_STRING_INT(u8, uint8_t, "%u", unsigned int)
-DEF_TO_STRING_INT(u16, uint16_t, "%u", unsigned int)
-DEF_TO_STRING_INT(u32, uint32_t, "%u", unsigned int)
-DEF_TO_STRING_INT(u64, uint64_t, "%llu", unsigned long long)
-DEF_TO_STRING_INT(isize, intptr_t, "%td", ptrdiff_t)
-DEF_TO_STRING_INT(usize, uintptr_t, "%zu", size_t)
+DEF_TO_STRING_INT(i8, int8_t, true)
+DEF_TO_STRING_INT(i16, int16_t, true)
+DEF_TO_STRING_INT(i32, int, true)
+DEF_TO_STRING_INT(i64, int64_t, true)
+DEF_TO_STRING_INT(u8, uint8_t, false)
+DEF_TO_STRING_INT(u16, uint16_t, false)
+DEF_TO_STRING_INT(u32, uint32_t, false)
+DEF_TO_STRING_INT(u64, uint64_t, false)
+DEF_TO_STRING_INT(isize, intptr_t, true)
+DEF_TO_STRING_INT(usize, uintptr_t, false)
 DEF_TO_STRING_FLOAT(f32, float)
 DEF_TO_STRING_FLOAT(f64, double)
 
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+static int g_nrt_stdin_pushback = -1;
+static atomic_flag g_nrt_stdin_lock = ATOMIC_FLAG_INIT;
+#endif
+
+static int nrt_stdin_byte(void)
+{
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    if (g_nrt_stdin_pushback >= 0) {
+        int byte = g_nrt_stdin_pushback;
+        g_nrt_stdin_pushback = -1;
+        return byte;
+    }
+    u8 byte;
+    intptr_t result;
+    do {
+        result = nrt_linux_syscall6(NRT_SYS_READ, 0, (uintptr_t)&byte, 1, 0, 0, 0);
+    } while (result == -4); // EINTR; EOF/other errors terminate this read.
+    return result == 1 ? byte : -1;
+#else
+    return getchar();
+#endif
+}
+
+static void nrt_stdin_unread(int byte)
+{
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    g_nrt_stdin_pushback = byte;
+#else
+    ungetc(byte, stdin);
+#endif
+}
+
 size_t nrt_read_line(u8* buffer, size_t capacity)
 {
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    // The descriptor and its single-byte pushback belong to the process, not TLS.
+    while (atomic_flag_test_and_set_explicit(&g_nrt_stdin_lock, memory_order_acquire)) {}
+#endif
     size_t count = 0;
-    int    ch    = 0;
-
-    while (count < capacity && (ch = getchar()) != EOF) {
-        if (ch == '\n') {
-            return count;
+    for (;;) {
+        int byte = nrt_stdin_byte();
+        if (byte < 0 || byte == '\n') break;
+        if (byte == '\r') {
+            int next = nrt_stdin_byte();
+            if (next >= 0 && next != '\n') nrt_stdin_unread(next);
+            break;
         }
-        if (ch == '\r') {
-            int next = getchar();
-            if (next != '\n' && next != EOF) {
-                ungetc(next, stdin);
-            }
-            return count;
-        }
-        buffer[count++] = (u8)ch;
+        // Consume the whole line even if the caller supplied a short/empty view.
+        if (count < capacity) buffer[count++] = (u8)byte;
     }
-
-    if (count == capacity) {
-        while ((ch = getchar()) != EOF) {
-            if (ch == '\n') {
-                break;
-            }
-            if (ch == '\r') {
-                int next = getchar();
-                if (next != '\n' && next != EOF) {
-                    ungetc(next, stdin);
-                }
-                break;
-            }
-        }
-    }
-
+#if defined(NRT_LINUX_RAW_SYSCALLS)
+    atomic_flag_clear_explicit(&g_nrt_stdin_lock, memory_order_release);
+#endif
     return count;
 }
 
@@ -1375,10 +1779,11 @@ typedef struct NrtVaList {
 
 NrtVaList* nrt_va_create(void)
 {
-    NrtVaList* cursor = calloc(1, sizeof(*cursor));
+    NrtVaList* cursor = nrt_mem_alloc(sizeof(*cursor), _Alignof(NrtVaList), NULL, 0);
     if (cursor == NULL) {
-        abort();
+        nrt_signal_abort();
     }
+    *cursor = (NrtVaList){0};
     cursor->owner = cursor;
     return cursor;
 }
@@ -1398,7 +1803,7 @@ void nrt_va_done(NrtVaList* cursor)
     while (cursor != NULL) {
         NrtVaList* next = cursor->next;
         va_end(cursor->args);
-        free(cursor);
+        nrt_mem_free(cursor);
         cursor = next;
     }
 }
@@ -1422,7 +1827,7 @@ void nrt_va_format(NerdString* out, NrtVaList* cursor, const char* format)
 {
     va_list measure;
     va_copy(measure, cursor->args);
-    int count = vsnprintf(NULL, 0, format, measure);
+    int count = NRT_VFORMAT(NULL, 0, format, measure);
     va_end(measure);
     if (count < 0) {
         *out = (NerdString){0};
@@ -1432,7 +1837,7 @@ void nrt_va_format(NerdString* out, NrtVaList* cursor, const char* format)
         nrt_arena_alloc(nrt_temp_arena(), (size_t)count + 1, 1, NULL, 0);
     va_list render;
     va_copy(render, cursor->args);
-    int written = vsnprintf(buffer, (size_t)count + 1, format, render);
+    int written = NRT_VFORMAT(buffer, (size_t)count + 1, format, render);
     va_end(render);
     *out = written < 0
                ? (NerdString){0}
@@ -1450,3 +1855,7 @@ void* nrt_va_native(NrtVaList* cursor)
     return &cursor->args;
 #endif
 }
+
+#if defined(NRT_FREESTANDING) && !defined(NRT_LINUX_EMBEDDED)
+#include "nlinux.h"
+#endif

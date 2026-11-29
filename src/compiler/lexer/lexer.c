@@ -1814,6 +1814,94 @@ bool lex_line_col_to_offset(NerdSource source,
     return false;
 }
 
+u32 lex_utf16_length(string source)
+{
+    u32 units = 0;
+    for (usize offset = 0; offset < source.count;) {
+        u32   cp   = 0;
+        usize size = lexer_decode_utf8_first(
+            source.data + offset, source.count - offset, &cp);
+        // Diagnostics must remain usable on malformed, partially typed UTF-8.
+        if (size == 0) {
+            size = 1;
+        }
+        units += cp > 0xffff ? 2 : 1;
+        offset += size;
+    }
+    return units;
+}
+
+bool lex_offset_to_utf16(NerdSource source,
+                         usize      offset,
+                         u32*       out_line,
+                         u32*       out_col)
+{
+    if (offset > source.source.count) {
+        return false;
+    }
+    u32 line = 0, col = 0;
+    for (usize i = 0; i < offset;) {
+        u32   cp   = 0;
+        usize size = lexer_decode_utf8_first(
+            source.source.data + i, source.source.count - i, &cp);
+        if (size == 0) {
+            size = 1;
+        }
+        if (i + size > offset) {
+            break;
+        }
+        if (cp == '\n') {
+            line++;
+            col = 0;
+        } else {
+            col += cp > 0xffff ? 2 : 1;
+        }
+        i += size;
+    }
+    *out_line = line;
+    *out_col  = col;
+    return true;
+}
+
+bool lex_utf16_to_offset(NerdSource source,
+                         u32        line,
+                         u32        col,
+                         usize*     out_offset)
+{
+    u32   current_line = 0, current_col = 0;
+    usize i = 0;
+    while (i < source.source.count) {
+        if (current_line == line && current_col == col) {
+            *out_offset = i;
+            return true;
+        }
+        u32   cp   = 0;
+        usize size = lexer_decode_utf8_first(
+            source.source.data + i, source.source.count - i, &cp);
+        if (size == 0) {
+            size = 1;
+        }
+        if (cp == '\n') {
+            if (current_line == line) {
+                return false;
+            }
+            current_line++;
+            current_col = 0;
+        } else {
+            current_col += cp > 0xffff ? 2 : 1;
+            if (current_line == line && current_col > col) {
+                return false;
+            }
+        }
+        i += size;
+    }
+    if (current_line == line && current_col == col) {
+        *out_offset = i;
+        return true;
+    }
+    return false;
+}
+
 bool lex_line_index_self_test(void)
 {
     Array(LexerLineIndex) indexes = NULL;

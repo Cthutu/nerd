@@ -79,6 +79,32 @@ completed plans remain in Git history.
 
 ## Compiler and tooling
 
+### Experimental Linux libc removal
+
+Runtime-only Linux x86-64 executables now own entry/TLS/canaries, formatting,
+kernel threads/futex synchronisation, socket/errno/PATH wrappers and maths.
+LLVM/C debug/release acceptance runs inspect complete binaries for no interpreter,
+DT_NEEDED or undefined symbols; no static libc is substituted.
+Ordinary builds enforce the boundary without startup switches; only source FFI
+requirements permit foreign CRT/TLS and libc linking. See [toolchain setup](docs/toolchain.md#experimental-linux-libc-removal).
+
+- Validate native AArch64 separately, including its kernel-thread entry, TLS,
+  guard, maths and existing standard-library ABI/layout limitations. Test
+  alternative C SDKs/libcs rather than inferring portability from x86-64.
+- Keep the fixed-address ET_EXEC relocation model explicit. Static PIE/ASLR for
+  the executable needs owned relocation/IFUNC handling before enabling it;
+  allocated relocation tables currently require hosted startup.
+- Extend independent resource-exhaustion/fault injection and sustained resource
+  accounting for raw clone/TLS/stack cleanup, futex joins and condition wakeups.
+  Hosted preload tests are not evidence for native clone failure paths.
+- Continue numerical hard-case/error-bound work beyond the random/edge libm
+  differential oracle. Native maths is not claimed correctly rounded; full fenv,
+  locale/wide/long-double/positional printf compatibility is not implemented.
+- Preserve the explicit foreign/shared-library boundary: arbitrary external
+  libraries may retain libc, and the compiler executable itself remains hosted.
+
+### Other compiler work
+
 - Fix Windows C representation of nested zero-sized arrays, preserving logical
   sizes, addresses, indexing and embedded/FFI layouts. The explicit `[2][0]Mob`
   reproduction and observed Clang ABI limitation are in

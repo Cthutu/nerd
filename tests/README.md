@@ -31,6 +31,19 @@ describes each regression family.
   Each triple starts a fresh server. Windows-only cases stay separate.
 - `hir/*.hir`, `llvm/*.ll`: focused lowering assertions; expected lines are
   ordered subsequences, with source and snapshot separated by `¬`.
+- `core/runtime-foundation.c`, `core/runtime-io.linux.c`: runtime byte/string
+  primitives, integer conversion, virtual memory, variadic cursors, Linux binary
+  I/O, interruptions, terminal policy, fatal worker exits, SIGABRT dispositions
+  and the hidden stack-failure hook. Metadata oracles check synthetic auxv records;
+  formatting/maths oracles compare against separately hosted reference libraries.
+  `core/runtime-start.linux.c` proves independent entry, constructor-time metadata,
+  over-aligned fresh TLS, actual canary failure and worker termination. Per-profile
+  `build/test_libc_free.py` stages run LLVM/C debug/release programs and reject any
+  interpreter, DT_NEEDED or undefined symbols in the complete ELF executables.
+  Plain hello-world builds need no startup flag; explicit direct/imported libc
+  FFI is checked separately, and simulated implicit libc imports must fail linking.
+  Failed acceptance artefacts remain under `_tmp`. Network binaries are inspected
+  by the default gate; loopback execution remains opt-in.
 - `commands/*.cmd`: CLI syntax, argument passing, output artifacts, exit and
   shutdown behaviour, allocator diagnostics and diagnostic rendering.
 - `cgen/`: additional C-specific source probes. `build/test_cgen.py` also
@@ -53,3 +66,7 @@ measurements are local evidence; do not commit them as replacement fixtures.
 `frame/` contains the Linux fixed-size fullscreen lifecycle probe.
 `build/test_frame.py` runs it against an isolated Xlib peer in `just test`,
 without requiring a display server. Interactive desktop checks remain separate.
+
+`term/lifecycle.n` and `build/test_term.py` check Linux terminal teardown through
+real PTYs, including queued/delayed reports, continuous-input bounds, restored
+attributes and clean input for the following shell on LLVM/C debug/release builds.

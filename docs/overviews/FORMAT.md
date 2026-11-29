@@ -48,11 +48,15 @@ The formatter should be deterministic and idempotent.
 
 - Source-test names remain a single string token, even beyond the normal wrap
   width. String continuation syntax is not valid for declaration names; strings
-  inside the test body follow the normal wrapping rules.
+  inside the test body follow the normal wrapping rules. This also applies to
+  token fallback formatting when a declaration uses syntax outside the CST.
 
 - Core syntax spacing is normalised rather than preserving arbitrary user spacing.
 - Binding and function tokens such as `::`, `:`, `=`, and `=>` use normalised spacing.
 - Binary operators use surrounding spaces.
+- Wrapped plain strings split at spaces where possible and otherwise at UTF-8
+  character boundaries. A complete character may exceed the remaining byte
+  width; formatting never inserts quotes inside its encoded bytes.
 - String continuation fragments that start on separate source lines remain on
   separate lines, indented one level beyond the first string. This preserves
   intentional row and diagram boundaries while same-line fragments may still
