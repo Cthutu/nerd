@@ -127,3 +127,9 @@ and uses the CST when structure-sensitive formatting is required.
 The formatter writes `fn {` and `}` on their own declaration lines and places
 each member on one indented line. Qualified names and comments remain attached
 to their member.
+
+
+Inline `on` return branches retain comparison expressions when followed by
+another statement-form `on`. CST comparison-pattern lookahead stops at that
+statement boundary, so collapsing a single-return block remains safe and
+idempotent rather than moving the comparison outside its return branch.

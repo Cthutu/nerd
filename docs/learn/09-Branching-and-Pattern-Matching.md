@@ -618,3 +618,9 @@ main :: fn () {
 This prints `You see a doorway.` An unmatched command would do nothing.
 When an `on` produces a value, use that value or discard it explicitly,
 following the same rules as other expressions and function results.
+
+
+A single-line guard can return a comparison directly, for example
+`on different => return left < right`. A following `on` on a new line starts
+its own statement; its arrow does not turn that returned comparison into a
+comparison-pattern branch. Comparison patterns can still have same-line guards.

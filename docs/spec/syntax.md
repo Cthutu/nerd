@@ -471,6 +471,9 @@ Inside block-form `on`, branch expressions stop before the next branch head.
 For comparison-pattern heads such as `< 0` or `>= 10`, a preceding newline is
 one of the hints that the comparison starts a new branch rather than continuing
 the previous branch expression.
+Comparison-pattern lookahead stops at a new statement-form `on` on a following
+line. That statement's arrow cannot truncate a comparison returned by the
+preceding inline branch. Same-line guarded comparison patterns remain valid.
 
 ## Patterns
 

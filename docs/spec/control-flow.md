@@ -117,3 +117,9 @@ Statement-only branches type as `void`, including a partial nested `on` used as
 the final statement of an outer statement-form branch. Value-producing branches must agree on a
 common expected type. A branch with type `!` exits instead of producing a value,
 so it does not force the common branch value type.
+
+
+Consecutive statement-form `on` branches can return comparison values directly.
+Comparison-pattern lookahead in both parsers stops before the next statement's
+`on` on a following line; its arrow belongs to that statement. A same-line
+comparison pattern with an `on` guard remains a branch head.
