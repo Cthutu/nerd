@@ -119,3 +119,8 @@ and uses the CST when structure-sensitive formatting is required.
 The formatter writes `fn {` and `}` on their own declaration lines and places
 each member on one indented line. Qualified names and comments remain attached
 to their member.
+
+Source-test names remain a single string token in both structured and fallback
+formatting. String layout preserves a missing final newline, empty literals at
+wrap boundaries and UTF-8 character boundaries. Extraction binders are retained
+when formatting return guards, and slice assignments use the structured CST path.

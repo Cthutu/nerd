@@ -1887,3 +1887,7 @@ compound assignments keep value indexing separate from box-type syntax.
 
 Platform-scope formatting retains implementation blocks and emits each comment
 once. Regression fixtures cover these contracts in both parsers and backends.
+
+LLVM assertions use required-value lowering for their condition and explicit
+message. A discarded enclosing loop must not suppress nested conditional values;
+operands are evaluated once and the caller's discard context is restored.

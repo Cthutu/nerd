@@ -663,3 +663,7 @@ non-atomic access to the same storage, and accessing a pointer after its
 pointee's lifetime ends are invalid program behaviour. Atomic operations are
 guaranteed to be atomic, but whether a particular width is lock-free remains
 target-dependent.
+
+Assertion conditions and explicit messages may use value-producing `on`
+expressions inside loops. Each operand is evaluated once even when the enclosing
+loop's result is discarded.

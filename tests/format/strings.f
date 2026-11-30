@@ -89,11 +89,7 @@ typed_shader: string: """alpha
 beta"""
 ¬
 main :: fn () {
-    text :=
-        """
-        alpha
-        beta
-        """
+    text := "alpha\nbeta"
     escaped :=
         """
         alpha
@@ -110,11 +106,7 @@ vertex_shader ::
     }
     """
 
-typed_shader : string :
-    """
-    alpha
-    beta
-    """
+typed_shader : string : "alpha\nbeta"
 ¬
 rows::[
     "first"
@@ -127,3 +119,29 @@ rows :: [
         +"second"
         +"third",
 ]
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaébbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"ébbbbbbbbbb"
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa字bbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"字bbbbbbbbbb"
+
+¬
+value::"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀bbbbbbbbbb"
+¬
+value :: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    +"😀bbbbbbbbbb"
+
+¬
+main::fn(){assert ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp=="😀é字abcdefghijk"}
+¬
+main :: fn () {
+    assert ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp == "😀"
+        +"é字abcdefghijk"
+}
