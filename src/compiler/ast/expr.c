@@ -403,6 +403,12 @@ internal bool ast_next_token_starts_on_branch_head(const AstParseState* state,
              i < array_count(state->lexer->tokens);
              ++i) {
             TokenKind kind = state->lexer->tokens[i].kind;
+            // Match CST lookahead: a following statement-form on owns its
+            // arrow.
+            if (depth == 0 && kind == TK_on &&
+                ast_token_has_newline_before(state, i)) {
+                return false;
+            }
             if (depth == 0 && kind == TK_FatArrow) {
                 return true;
             }
@@ -1920,7 +1926,11 @@ ast_parse_on_expr(AstParseState* state, AstToken on_token, u32* out_node)
             return false;
         }
 
-        if (ast_peek_kind_at(state, 0) == TK_else) {
+        // An enclosing table's `else =>` / `else as name =>` is not
+        // the braced error handler belonging to this nested value-on.
+        if (ast_peek_kind_at(state, 0) == TK_else &&
+            ast_peek_kind_at(state, 1) != TK_FatArrow &&
+            ast_peek_kind_at(state, 1) != TK_as) {
             if (!ast_expect_token(state, TK_else)) {
                 array_free(branches);
                 return false;
@@ -3165,12 +3175,15 @@ internal bool ast_parse_led_impl(AstParseState* state,
 internal bool
 ast_parse_led(AstParseState* state, AstToken op, u32 left_node, u32* out_node)
 {
-    bool boundary = state->stop_before_on_branch_head;
+    bool boundary     = state->stop_before_on_branch_head;
+    bool for_boundary = state->stop_before_for_body;
     if (op.kind == TK_LParen || op.kind == TK_LBracket) {
         state->stop_before_on_branch_head = false;
+        state->stop_before_for_body       = false;
     }
     bool parsed = ast_parse_led_impl(state, op, left_node, out_node);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     return parsed;
 }
 
@@ -3199,13 +3212,16 @@ bool ast_parse_expr_bp(AstParseState* state, u8 min_bp, u32* out_node)
 {
     u32 left_node;
 
-    bool boundary = state->stop_before_on_branch_head;
+    bool boundary     = state->stop_before_on_branch_head;
+    bool for_boundary = state->stop_before_for_body;
     if (state->token.kind == TK_LParen || state->token.kind == TK_LBracket ||
         state->token.kind == TK_LBrace || state->token.kind == TK_Dollar) {
         state->stop_before_on_branch_head = false;
+        state->stop_before_for_body       = false;
     }
     bool parsed = ast_parse_nud(state, state->token, &left_node);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     if (!parsed) {
         return false;
     }

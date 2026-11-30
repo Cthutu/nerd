@@ -267,3 +267,7 @@ to the same loop must have compatible types. A finite outer loop still needs
 an `else` value for normal exhaustion.
 
 Use labels only when the target would otherwise be ambiguous.
+
+A loop body may start with a typed local declaration. Record literals within a
+parenthesised loop condition or its function arguments remain expressions.
+Loop headers inside pattern branches can refer to that branch's bindings.

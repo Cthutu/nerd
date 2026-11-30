@@ -1210,6 +1210,10 @@ internal cstr cgen_pattern(CGen* c, u32 index, CValue value)
         return "true";
     }
     if (p->kind == HIR_PATTERN_Bind) {
+        // Void success variants have no payload field or local storage.
+        if (cgen_void(c, value.type)) {
+            return "true";
+        }
         cgen_local(c, p->local_index, value.type);
         CGEN_OUT("%s=%s;\n", cgen_local_name(c, p->local_index), value.text);
         return "true";
@@ -2958,7 +2962,8 @@ internal CValue cgen_expr_impl(CGen* c, u32 index)
                 name = "bytes";
             }
             if (strcmp(name, "size") == 0 &&
-                cgen_field_index(c, bt, e->symbol_handle) == U32_MAX) {
+                (e->field_is_type_size ||
+                 cgen_field_index(c, bt, e->symbol_handle) == U32_MAX)) {
                 return cgen_temp(
                     c,
                     t,
@@ -3814,8 +3819,11 @@ bool cgen_save_program(const ProgramInfo*        program,
     } else {
         const HirFunction* fn = &root->functions[main_fn];
         const SemaType*    ft = cgen_type(c, fn->type_index);
-        sb_append_cstr(&c->out,
-                       "int main(int argc, char** argv) {\nnrt_core_init();\n");
+        sb_append_cstr(
+            &c->out,
+            "#if defined(_WIN32)\nint wmain(int argc, wchar_t** wide) "
+            "{\nchar** argv = nrt_windows_utf8_argv(argc, wide);\n#else\nint "
+            "main(int argc, char** argv) {\n#endif\nnrt_core_init();\n");
         Array(bool) done = NULL;
         for (u32 i = 0; i < array_count(program->modules); ++i) {
             array_push(done, false);
@@ -3881,13 +3889,16 @@ bool cgen_save_program(const ProgramInfo*        program,
         if (ft->param_count) {
             sb_append_cstr(&c->out, "free(args);\n");
         }
-        sb_append_cstr(&c->out, "nrt_core_done(); return result;\n}\n");
+        sb_append_cstr(&c->out,
+                       "nrt_core_done();\n#if "
+                       "defined(_WIN32)\nnrt_windows_free_argv(argc,argv);\n#"
+                       "endif\nreturn result;\n}\n");
         if (program->windowed) {
             sb_append_cstr(
                 &c->out,
                 "#if defined(_WIN32)\nint WINAPI WinMain(HINSTANCE "
                 "instance,HINSTANCE previous,LPSTR command,int "
-                "show) { nrt_windows_init_stdio(); return main(0,NULL); }\n"
+                "show) { nrt_windows_init_stdio(); return wmain(0,NULL); }\n"
                 "#endif\n");
         }
     }

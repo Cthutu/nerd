@@ -1433,3 +1433,84 @@ main :: fn () {
 ¬
 
 ¬
+
+=== case: condition-body-starts-with-declaration ===
+main :: fn () -> i32 {
+    text := "hello"
+    offset: usize = 0
+    for offset < text.count {
+        written: u32
+        amount := (text.count - offset).as(u32)
+        assert written == 0
+        offset += amount.as(usize)
+    }
+    assert offset == 5
+    return 0
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: condition-nested-record-literal ===
+Value :: plex { number i32 }
+ready :: fn (value: Value) -> bool { return value.number == 1 }
+main :: fn () {
+    for ready(Value { number: 1 }) {
+        count: i32
+        assert count == 0
+        break
+    }
+    for (Value { number: 1 }).number == 1 { break }
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: loop-headers-in-pattern-scopes ===
+get :: fn () -> string\string { return "abc" }
+main :: fn () {
+    count: usize = 0
+    on get() {
+        text => {
+            start: usize = 0
+            for start < text.count {
+                end := start
+                for end < text.count && text[end] != 0 {
+                    count += 1
+                    end += 1
+                }
+                start = end + 1
+            }
+            for byte in text {
+                on byte^ != 0 => count += 1
+            }
+        }
+        _error! => { assert no }
+    }
+    assert count == 6
+    on 3 {
+        bound => {
+            for index: i32 = 0; index < bound; index += 1 {
+                for nested: i32 = 0; nested < bound; nested += 1 {
+                    count += 1
+                }
+            }
+        }
+    }
+    assert count == 15
+}
+¬
+0
+¬
+
+¬
+
+¬

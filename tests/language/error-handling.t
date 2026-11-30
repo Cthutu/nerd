@@ -760,6 +760,44 @@ Undo registration, failure cleanup and success paths passed
 
 ¬
 
+=== case: void-success-pattern-binders ===
+make_result :: fn (fail: bool) -> void\string {
+    on fail => return "failed"!
+}
+
+make_optional :: fn (present: bool) -> ?void {
+    on !present => return nil
+}
+
+main :: fn () -> i32 {
+    total := 0
+    on make_result(no) {
+        _success => { total += 1 }
+        _error! => { total += 100 }
+    }
+    on make_result(yes) {
+        _success => { total += 100 }
+        error! => { on error == "failed" => total += 2 }
+    }
+    on make_optional(yes) {
+        _present => { total += 4 }
+        else => { total += 100 }
+    }
+    on make_optional(no) {
+        _present => { total += 100 }
+        else => { total += 8 }
+    }
+    prn($"void-binders={total}")
+    return total - 15
+}
+¬
+0
+¬
+void-binders=15
+¬
+
+¬
+
 === case: 276-run-propagate-call-once ===
 Failure :: enum {
     Bad
@@ -782,6 +820,28 @@ main :: fn () -> i32 {
         value => on value == 7 && calls == 1 { yes => 0 else => calls }
         _!    => 10
     }
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: guarded-error-injection ===
+Gate :: plex { fail bool }
+impl Gate {
+    run :: fn (self: ^Self) -> void\string {
+        on self.fail => return "blocked"!
+    }
+}
+main :: fn () -> i32 {
+    gate: Gate
+    on gate.run() { _ok => {} _error! => return 1 }
+    gate.fail = yes
+    on gate.run() { _ok => return 2 error! => { assert error == "blocked" } }
+    return 0
 }
 ¬
 0

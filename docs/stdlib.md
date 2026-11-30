@@ -513,3 +513,7 @@ in ordinary code. Console closure, logoff, and shutdown remain subject to
 Windows termination deadlines: the handler allows up to four seconds for
 cleanup, and the OS may allow less. Windows service notifications and GUI
 session messages are not part of this API. Other platforms return `Unsupported`.
+
+Windows terminal input combines UTF-16 surrogate pairs and accepts text committed
+on Alt release (including ConPTY and Alt-numpad input). Ordinary key releases do
+not produce a second character event.

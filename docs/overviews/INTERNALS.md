@@ -67,6 +67,15 @@ the complete type for invalid/unfinished source instead of splitting its
 element type into another statement. This does not make array types valid
 runtime initialisers; newline-separated array literals keep their boundaries.
 
+The value-form `on` parser leaves an enclosing table's `else =>` and
+`else as name =>` untouched when completing a nested branch expression;
+only a trailing braced `else` is consumed as that expression's error handler.
+
+LLVM and C pattern binders for void optional/result success payloads retain
+their semantic binding without allocating or storing a payload. Debug
+materialisation must not introduce `alloca void`, and generated C must not refer
+to absent void payload fields. Success/failure dispatch still evaluates the
+subject once and selects branches normally.
 Missing-return validation distinguishes explicit `void` from value-producing
 return types. Both implicit and explicit `void` bodies may fall through; HIR and
 the backends emit the normal void exit and deferred cleanup. Optional/result
@@ -1857,3 +1866,24 @@ field extraction helper so physical storage reordering preserves field identity.
 C emission uses each HIR child's field-name marker to distinguish matching a
 whole plex enum payload from matching a named payload field, independently of
 whether the variant declaration used braces or parentheses.
+
+## Editor compiler integration
+
+Loop bodies may begin with typed declarations without being parsed as record
+literals. Nested record literals inside a loop condition retain their expression
+context, and loop references wait for enclosing pattern scopes to be available.
+Comparison-pattern lookahead stops at a following statement-form `on`.
+
+Scoped imports are compile-time module bindings. Re-exported function defaults
+and methods resolve in their original module; public implementation methods stay
+exported. Record fields named `size` remain distinct from the type-size property.
+Dynamic-array pointer receivers are explicitly dereferenced before lowering.
+
+Optional/result constructors recursively wrap payloads, including record fields
+and enum payloads. Recursive calls preserve caller bindings, generic inference
+retains local indices across table growth, and numeric operands carry their
+expected context. Slice-return locals wait for pattern inference. Indexed
+compound assignments keep value indexing separate from box-type syntax.
+
+Platform-scope formatting retains implementation blocks and emits each comment
+once. Regression fixtures cover these contracts in both parsers and backends.

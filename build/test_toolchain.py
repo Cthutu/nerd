@@ -185,6 +185,22 @@ def main():
             assert expected in failure, failure
             assert 'LLVM lowering failed' not in failure, failure
 
+        # Native and C-generated programs receive UTF-8 arguments on Windows.
+        unicode_source = work / 'unicode_args.n'
+        unicode_source.write_text('main :: fn (args: []string) -> i32 {\n'
+                                  'on args.count != 3 => return 1\n'
+                                  'on args[1] != "café 文 😀" => return 2\n'
+                                  'on args[2] != "" => return 3\nreturn 0\n}\n', encoding='utf-8')
+        unicode_exe = work / 'unicode_args.exe'
+        run('build', unicode_source, '-o', unicode_exe)
+        subprocess.run([str(unicode_exe), 'café 文 😀', ''], check=True, env=env)
+        if os.name == 'nt':
+            c_source = work / 'unicode_args.c'
+            run('build', '--cgen', unicode_source, '-o', c_source)
+            subprocess.run(['clang', str(c_source), '-o', str(unicode_exe)], check=True)
+            subprocess.run([str(unicode_exe), 'café 文 😀', ''], check=True, env=env)
+        print('[PASS] Unicode and empty command-line arguments')
+
         assert 'Toolchain ready' in run('doctor')
         source = work / 'program.n'
         source.write_text('main :: fn () -> i32 { return 0 }\n')

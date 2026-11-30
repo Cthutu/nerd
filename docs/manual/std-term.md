@@ -202,3 +202,8 @@ built-in size warning. `ContinueSimulation` continues state updates while
 Applications that do not use the retained framebuffer can use helpers such as
 `term_print`, `term_cls`, `term_cursor_move`, and `term_cursor_enable`.
 Framebuffer applications should normally draw from a presentation hook instead.
+
+Keyboard capability reports include optional `kitty_flags`, the
+`query_complete` state and conservative enhanced-key support. CSI and tilde
+encodings of F1–F4 preserve key actions. On Windows, input decodes UTF-16
+surrogate pairs and Alt-release text without duplicating ordinary key releases.

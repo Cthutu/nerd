@@ -83,3 +83,6 @@ command and captured output, including when a tool is missing from PATH.
 a compatibility path, for example for platform-specific development toolchains.
 `--copts` continues to print Clang-compatible options for consumers that choose
 that C compiler; Nerd does not execute it.
+
+Windows console executables receive command-line arguments as UTF-8 Nerd strings,
+converted from the native UTF-16 command line for both LLVM and C output.

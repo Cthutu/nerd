@@ -1214,8 +1214,14 @@ internal void program_collect_module_exports(ModuleInfo* module)
         if (decl->bind_node_index >= array_count(ast->nodes)) {
             continue;
         }
-        const AstNode* bind = &ast->nodes[decl->bind_node_index];
-        if (!ast_has_flag(bind, ANF_Public)) {
+        const AstNode* bind      = &ast->nodes[decl->bind_node_index];
+        bool           is_public = ast_has_flag(bind, ANF_Public);
+        for (u32 method = 0; !is_public && method < array_count(sema->methods);
+             ++method) {
+            is_public = sema->methods[method].decl_index == i &&
+                        sema->methods[method].is_public;
+        }
+        if (!is_public) {
             continue;
         }
         array_push(module->export_decl_indices, i);

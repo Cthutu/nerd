@@ -82,6 +82,7 @@ internal bool ast_node_can_be_assignment_target(const AstParseState* state,
     case AK_TupleField:
     case AK_Field:
     case AK_Deref:
+    case AK_Index:
         return true;
     case AK_Expression:
         return ast_node_can_be_assignment_target(state, node->a);
@@ -3308,7 +3309,10 @@ internal bool ast_parse_for_clause_item(AstParseState* state,
     u32  expr_node                  = 0;
     bool previous_boundary          = state->allow_statement_boundary;
     state->allow_statement_boundary = true;
+    bool previous_for_body          = state->stop_before_for_body;
+    state->stop_before_for_body     = true;
     bool ok                         = ast_parse_expr(state, &expr_node);
+    state->stop_before_for_body     = previous_for_body;
     state->allow_statement_boundary = previous_boundary;
     if (!ok) {
         return false;

@@ -316,3 +316,6 @@ on operation {
     else      => "failed"
 }
 ```
+
+Nested value-form `on` expressions leave an enclosing table's `else =>` or
+`else as name =>` to that table. Only `else { ... }` belongs to the nested expression.

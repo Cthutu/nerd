@@ -102,3 +102,10 @@ A public compound exports its callable signature set. Its concrete private
 members remain private names, but may be selected through the public compound,
 as with a public wrapper. Qualified exported compounds do not merge with local
 or other-module compounds.
+
+Public re-exports retain the original function parameter names and default
+values through multiple module layers. Call signature lookup follows the
+re-export chain to its defining module.
+
+Scoped imports are compile-time declarations. Runtime references to their
+exports resolve to the imported binding rather than an uninitialised local.

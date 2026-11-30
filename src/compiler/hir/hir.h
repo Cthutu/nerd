@@ -276,6 +276,7 @@ typedef struct {
     u32         string_index;
     bool        boolean;
     bool        string_is_cstring;
+    bool        field_is_type_size; // Type.size is distinct from a value field.
     u32         operand_expr_index;
     u32         extra_expr_index;
     u32         lhs_expr_index;

@@ -283,3 +283,18 @@ choose :: fn () {
         use_properties(^properties)
     }
 }
+
+¬
+main :: fn () {
+for offset < text.count {
+written:u32
+amount := text.count - offset
+}
+}
+¬
+main :: fn () {
+    for offset < text.count {
+        written : u32
+        amount        := text.count - offset
+    }
+}

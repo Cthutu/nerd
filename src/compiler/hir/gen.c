@@ -792,6 +792,7 @@ internal bool hir_ast_kind_is_expression_child(AstKind kind)
     case AK_RangeExclusive:
     case AK_RangeInclusive:
     case AK_Propagate:
+    case AK_ErrorInject:
     case AK_ExprBlock:
     case AK_On:
     case AK_FnDef:
@@ -1313,25 +1314,31 @@ internal u32 hir_lower_expr_with_expected(Hir*         hir,
             u32 symbol_handle =
                 sema->type_param_symbols[expected->first_param_type +
                                          variant_index];
-            u32 callee       = hir_add_expr(hir,
-                                            (HirExpr){
-                                                .kind          = HIR_EXPR_LocalRef,
-                                                .type_index    = expected_type,
-                                                .symbol_handle = symbol_handle,
-                                                .local_index   = sema_no_local(),
-                                                .ref_kind      = HIR_REF_None,
-                                                .ref_index     = hir_no_index(),
-                                            });
-            u32 arg_count    = is_nil ? 0 : 1;
-            u32 payload_expr = hir_no_index();
-            if (!is_nil) {
+            u32  callee       = hir_add_expr(hir,
+                                             (HirExpr){
+                                                 .kind          = HIR_EXPR_LocalRef,
+                                                 .type_index    = expected_type,
+                                                 .symbol_handle = symbol_handle,
+                                                 .local_index   = sema_no_local(),
+                                                 .ref_kind      = HIR_REF_None,
+                                                 .ref_index     = hir_no_index(),
+                                             });
+            // A result may contain an absent optional as its success payload.
+            // Only the optional's absent variant has no argument of its own.
+            bool has_payload  = !is_nil || !(expected->flags & STF_Optional);
+            u32  arg_count    = has_payload ? 1 : 0;
+            u32  payload_expr = hir_no_index();
+            if (has_payload) {
                 u32 payload_node =
                     is_error ? ast->nodes[unwrapped].a : node_index;
-                payload_expr =
-                    hir_lower_expr(hir, lexer, ast, sema, payload_node);
+                u32 payload_type =
+                    sema->type_param_types[expected->first_param_type +
+                                           variant_index];
+                payload_expr = hir_lower_expr_with_expected(
+                    hir, lexer, ast, sema, payload_node, payload_type);
             }
             u32 first_arg = (u32)array_count(hir->call_args);
-            if (!is_nil) {
+            if (has_payload) {
                 array_push(hir->call_args,
                            (HirCallArg){
                                .expr_index    = payload_expr,
@@ -2155,6 +2162,23 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
             u32 local_index = hir_node_local(sema, node_index);
             u32 decl_index  = hir_node_decl(sema, node_index);
             u32 type_index  = hir_node_type(sema, node_index);
+            // Scoped imports denote module bindings, not runtime stack locals.
+            if (local_index < array_count(sema->locals)) {
+                const SemaLocal* local = &sema->locals[local_index];
+                if (local->decl_node_index < array_count(ast->nodes) &&
+                    ast->nodes[local->decl_node_index].kind == AK_Use) {
+                    for (u32 d = 0; d < array_count(sema->decls); ++d) {
+                        if (sema->decls[d].symbol_handle ==
+                                local->symbol_handle &&
+                            sema->decls[d].import_module_index !=
+                                sema_no_decl()) {
+                            decl_index  = d;
+                            local_index = sema_no_local();
+                            break;
+                        }
+                    }
+                }
+            }
             if (type_index == sema_no_type()) {
                 type_index = hir_local_type(sema, local_index);
             }
@@ -2805,16 +2829,43 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
                                              : decl_index,
                     });
             }
+            u32 receiver      = hir_lower_expr(hir, lexer, ast, sema, node->a);
+            u32 receiver_type = hir->exprs[receiver].type_index;
+            u32 target_type   = receiver_type;
+            while (target_type < array_count(sema->types) &&
+                   sema->types[target_type].kind == STK_Pointer) {
+                target_type = sema->types[target_type].first_param_type;
+            }
+            if (target_type < array_count(sema->types) &&
+                sema->types[target_type].kind == STK_DynamicArray) {
+                // Sema accepts implicit pointer dereference for collection
+                // members. Make it explicit before either backend dispatches
+                // dynamic-array intrinsic methods or reads header fields.
+                while (receiver_type != target_type) {
+                    receiver_type = sema->types[receiver_type].first_param_type;
+                    receiver = hir_add_expr(hir,
+                                            (HirExpr){
+                                                .kind       = HIR_EXPR_Unary,
+                                                .type_index = receiver_type,
+                                                .unary_op   = HIR_UNARY_Deref,
+                                                .operand_expr_index = receiver,
+                                            });
+                }
+            }
+            return hir_add_expr(
+                hir,
+                (HirExpr){
+                    .kind               = HIR_EXPR_Field,
+                    .type_index         = hir_node_type(sema, node_index),
+                    .symbol_handle      = node->b,
+                    .local_index        = sema_no_local(),
+                    .operand_expr_index = receiver,
+                    .field_is_type_size =
+                        node->a < array_count(sema->node_is_type_expr) &&
+                        sema->node_is_type_expr[node->a] &&
+                        string_eq(lex_symbol(lexer, node->b), s("size")),
+                });
         }
-        return hir_add_expr(hir,
-                            (HirExpr){
-                                .kind       = HIR_EXPR_Field,
-                                .type_index = hir_node_type(sema, node_index),
-                                .symbol_handle      = node->b,
-                                .local_index        = sema_no_local(),
-                                .operand_expr_index = hir_lower_expr(
-                                    hir, lexer, ast, sema, node->a),
-                            });
     case AK_Plex:
     case AK_PlexUpdate:
         {
@@ -2859,12 +2910,17 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
                                     array_push(
                                         lowered_args,
                                         (HirCallArg){
-                                            .expr_index = hir_lower_expr(
-                                                hir,
-                                                lexer,
-                                                ast,
-                                                sema,
-                                                field->value_node_index),
+                                            .expr_index =
+                                                hir_lower_expr_with_expected(
+                                                    hir,
+                                                    lexer,
+                                                    ast,
+                                                    sema,
+                                                    field->value_node_index,
+                                                    sema->type_param_types
+                                                        [payload
+                                                             ->first_param_type +
+                                                         field_index]),
                                             .symbol_handle = field_symbol,
                                         });
                                     break;
@@ -2907,13 +2963,29 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
             for (u32 i = 0; i < literal->field_count; ++i) {
                 const AstPlexLiteralField* field =
                     &ast->plex_literal_fields[literal->first_field + i];
-                array_push(
-                    lowered_args,
-                    (HirCallArg){
-                        .expr_index = hir_lower_expr(
-                            hir, lexer, ast, sema, field->value_node_index),
-                        .symbol_handle = field->symbol_handle,
-                    });
+                u32 field_type = sema_no_type();
+                if (expr_type < array_count(sema->types)) {
+                    const SemaType* record = &sema->types[expr_type];
+                    for (u32 j = 0; j < record->param_count; ++j) {
+                        u32 parameter = record->first_param_type + j;
+                        if (sema->type_param_symbols[parameter] ==
+                            field->symbol_handle) {
+                            field_type = sema->type_param_types[parameter];
+                            break;
+                        }
+                    }
+                }
+                array_push(lowered_args,
+                           (HirCallArg){
+                               .expr_index = hir_lower_expr_with_expected(
+                                   hir,
+                                   lexer,
+                                   ast,
+                                   sema,
+                                   field->value_node_index,
+                                   field_type),
+                               .symbol_handle = field->symbol_handle,
+                           });
             }
             u32 first_arg = (u32)array_count(hir->call_args);
             for (u32 i = 0; i < array_count(lowered_args); ++i) {
@@ -3700,6 +3772,12 @@ internal u32 hir_lower_stmt(Hir*         hir,
 
     if (ast_has_flag(&ast->nodes[node_index], ANF_ImplicitPropagation) &&
         hir_node_type(sema, node_index) == sema_no_type()) {
+        return hir_no_index();
+    }
+    u32 statement_type = hir_node_type(sema, node_index);
+    if (ast->nodes[node_index].kind == AK_Use ||
+        (statement_type < array_count(sema->types) &&
+         sema->types[statement_type].kind == STK_Module)) {
         return hir_no_index();
     }
     const AstNode* node             = &ast->nodes[node_index];

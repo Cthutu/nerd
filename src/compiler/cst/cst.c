@@ -286,6 +286,12 @@ cst_current_token_starts_on_branch_head(const CstParseState* state)
              i < array_count(state->lexer->tokens);
              ++i) {
             TokenKind kind = state->lexer->tokens[i].kind;
+            // A later statement-form on is not a guard on this comparison.
+            // Its arrow must not turn an inline return value into a pattern.
+            if (depth == 0 && kind == TK_on &&
+                cst_token_has_newline_before(state, i)) {
+                return false;
+            }
             if (depth == 0 && kind == TK_FatArrow) {
                 return true;
             }
@@ -3967,23 +3973,29 @@ internal bool cst_parse_failure_handler(CstParseState* state,
 internal bool cst_parse_nested_expr(CstParseState* state, u32* out_node)
 {
     bool boundary                     = state->stop_before_on_branch_head;
+    bool for_boundary                 = state->stop_before_for_body;
+    state->stop_before_for_body       = false;
     state->stop_before_on_branch_head = false;
     bool parsed                       = cst_parse_expr_bp(state, 0, out_node);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     return parsed;
 }
 
 internal bool cst_parse_expr_bp(CstParseState* state, u8 min_bp, u32* out_node)
 {
-    u32       left     = 0;
-    bool      boundary = state->stop_before_on_branch_head;
-    TokenKind prefix   = cst_current_token(state).kind;
+    u32       left         = 0;
+    bool      boundary     = state->stop_before_on_branch_head;
+    bool      for_boundary = state->stop_before_for_body;
+    TokenKind prefix       = cst_current_token(state).kind;
     if (prefix == TK_LParen || prefix == TK_LBracket || prefix == TK_LBrace ||
         prefix == TK_Dollar) {
         state->stop_before_on_branch_head = false;
+        state->stop_before_for_body       = false;
     }
     bool parsed                       = cst_parse_prefix(state, &left);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     if (!parsed) {
         return false;
     }
@@ -4726,8 +4738,12 @@ internal bool cst_parse_for_clause_item(CstParseState* state,
                              out_node);
     }
 
-    *out_raw_expr = true;
-    return cst_parse_expr_bp(state, 0, out_node);
+    *out_raw_expr               = true;
+    bool previous_for_body      = state->stop_before_for_body;
+    state->stop_before_for_body = true;
+    bool ok                     = cst_parse_expr_bp(state, 0, out_node);
+    state->stop_before_for_body = previous_for_body;
+    return ok;
 }
 
 internal bool
@@ -6846,7 +6862,7 @@ bool cst_node_is_block_statement(const CstNode* node)
            node->kind == CK_Use || node->kind == CK_FfiDef ||
            node->kind == CK_FfiBlock || node->kind == CK_TopOn ||
            node->kind == CK_Pragma || node->kind == CK_Build ||
-           node->kind == CK_Test;
+           node->kind == CK_Test || node->kind == CK_Impl;
 }
 
 u32 cst_block_statement_end_exclusive(const Cst* cst, u32 node_index)
@@ -6863,6 +6879,10 @@ u32 cst_block_statement_end_exclusive(const Cst* cst, u32 node_index)
     }
     if (node->kind == CK_TopOn) {
         return cst->nodes[cst->top_ons[node->a].body_node_index].b;
+    }
+    if (node->kind == CK_Impl) {
+        u32 end = cst->nodes[cst->impls[node->a].body_node_index].b;
+        return end > node_index + 1 ? end : node_index + 1;
     }
     if (node->kind == CK_Test) {
         u32 end = cst->nodes[node->b].b;

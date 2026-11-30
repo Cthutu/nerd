@@ -136,12 +136,14 @@ on "linux" {
 
     term_keyboard_protocol_enable_impl :: fn () {
         term_keyboard_caps = TermKeyboardCapabilities {
+            kitty_flags     : nil
+            query_complete  : no
             physical_keys   : no
             key_releases    : no
             modifiers       : no
             associated_text : no
         }
-        term_print("\x1b[>31u\x1b[?u")
+        term_print("\x1b[>31u\x1b[?u\x1b[c")
     }
 
     term_keyboard_protocol_disable_impl :: fn () {
@@ -438,7 +440,9 @@ term_event_record :: fn (event: TermInputEvent) {
     term_input_events.push(event)
     term_keyboard_record_event(event)
     on event {
-        Key(key_event) => on key_event.character {
+        Key(key_event) => on key_event.action != TermKeyAction.Release ||
+            key_event.scan_code == TermScanCode.LeftAlt ||
+            key_event.scan_code == TermScanCode.RightAlt => on key_event.character {
             codepoint => term_input_events.push(TermInputEvent.Character(codepoint))
 
             else => {
@@ -1736,4 +1740,14 @@ test "too-small renderer marks warning background" {
 
     term_fb_release()
     term_arena_done()
+}
+
+test "terminal key releases do not generate duplicate text" {
+    term_keyboard_clear()
+    term_event_record(term_key_event(TermScanCode.A, action = TermKeyAction.Press, modifiers = 0, character = 'a'.as(u32)))
+    term_event_record(term_key_event(TermScanCode.A, action = TermKeyAction.Release, modifiers = 0, character = 'a'.as(u32)))
+    assert term_input_events.count == 3
+    term_event_record(term_key_event(TermScanCode.LeftAlt, action = TermKeyAction.Release, modifiers = 0, character = 0x1f600.as(u32)))
+    assert term_input_events.count == 5
+    term_keyboard_clear()
 }

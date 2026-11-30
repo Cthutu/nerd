@@ -12,6 +12,27 @@
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
+
+// Windows CRT narrow argv uses the system ANSI code page; Nerd strings are UTF-8.
+char** nrt_windows_utf8_argv(int argc, wchar_t** wide)
+{
+    char** args = calloc((size_t)argc + 1, sizeof(char*));
+    if (!args) abort();
+    for (int i = 0; i < argc; ++i) {
+        int bytes = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+        if (bytes <= 0) abort();
+        args[i] = malloc((size_t)bytes);
+        if (!args[i]) abort();
+        if (!WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, args[i], bytes, NULL, NULL)) abort();
+    }
+    return args;
+}
+
+void nrt_windows_free_argv(int argc, char** args)
+{
+    for (int i = 0; i < argc; ++i) free(args[i]);
+    free(args);
+}
 #else
 #include <sys/mman.h>
 #include <unistd.h>

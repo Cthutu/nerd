@@ -399,6 +399,50 @@ on "windows" {
         }
     }
 
+    term_windows_high_surrogate : u32 = 0
+
+    term_windows_character :: fn (record: INPUT_RECORD) -> ?u32 {
+        on record.EventType != KEY_EVENT ||
+            record.UnicodeChar == 0 => return nil
+        -- Alt-numpad/ConPTY text is committed on the Alt release record.
+        on record.bKeyDown == 0 && record.wVirtualKeyCode != 18 => return nil
+        unit := record.UnicodeChar.as(u32)
+        on unit >= 0xd800 &&
+            unit <= 0xdbff => {
+            term_windows_high_surrogate = unit
+            return nil
+        }
+        high := term_windows_high_surrogate
+
+        term_windows_high_surrogate = 0
+        on unit >= 0xdc00 &&
+            unit <= 0xdfff => {
+            on high != 0 => return 0x10000 + ((high - 0xd800) << 10) + unit - 0xdc00
+            return 0xfffd.as(u32)
+        }
+        return unit
+    }
+
+    test "Windows terminal decodes UTF-16 text without a physical key" {
+        term_windows_high_surrogate = 0
+        record := INPUT_RECORD { EventType: KEY_EVENT bKeyDown: 1 UnicodeChar: 0x6587 ... }
+        assert term_windows_character(record) == 0x6587.as(u32)
+        record.UnicodeChar = 0xd83d
+        assert term_windows_character(record) == nil
+        record.bKeyDown = 0
+        assert term_windows_character(record) == nil
+        record.bKeyDown = 1
+        record.UnicodeChar = 0xde00
+        assert term_windows_character(record) == 0x1f600.as(u32)
+        record.bKeyDown = 0
+        assert term_windows_character(record) == nil
+        record.wVirtualKeyCode = 18
+        record.UnicodeChar = 0xd83d
+        assert term_windows_character(record) == nil
+        record.UnicodeChar = 0xde00
+        assert term_windows_character(record) == 0x1f600.as(u32)
+    }
+
     term_windows_console_event :: fn () -> TermInputEvent {
         input              := GetStdHandle(STD_INPUT_HANDLE)
         mode       : DWORD
@@ -416,7 +460,9 @@ on "windows" {
             ok := ReadConsoleInput(input, ^record, 1, ^records_read)
             on ok == 0 || records_read == 0 => return TermInputEvent.None
 
-            key := term_windows_input_record_key(record)
+            character := term_windows_character(record)
+            key       := term_windows_input_record_key(record)
+
             on key {
                 code => {
                     action := on record.bKeyDown == 0
@@ -424,10 +470,6 @@ on "windows" {
                         else on (term_key_down(term_keyboard_snapshot(), code))
                         =>   TermKeyAction.Repeat
                         else TermKeyAction.Press
-                    character : ?u32 = nil
-                    on record.UnicodeChar > 0 => {
-                        character = record.UnicodeChar.as(u32)
-                    }
                     return term_key_event(code,
                                           action = action,
                                           modifiers = term_windows_modifiers(record.dwControlKeyState),
@@ -437,6 +479,8 @@ on "windows" {
                 else => {
                 }
             }
+
+            on character => [codepoint] return TermInputEvent.Character(codepoint)
 
             mouse := term_windows_input_record_mouse(record)
             on mouse {
@@ -468,6 +512,8 @@ on "windows" {
     term_keyboard_protocol_enable_impl :: fn () {
         on term_input_is_console() => {
             term_keyboard_caps = TermKeyboardCapabilities {
+                kitty_flags     : nil
+                query_complete  : yes
                 physical_keys   : yes
                 key_releases    : yes
                 modifiers       : yes
@@ -475,12 +521,14 @@ on "windows" {
             }
         } else {
             term_keyboard_caps = TermKeyboardCapabilities {
+                kitty_flags     : nil
+                query_complete  : no
                 physical_keys   : no
                 key_releases    : no
                 modifiers       : no
                 associated_text : no
             }
-            term_print("\x1b[>31u\x1b[?u")
+            term_print("\x1b[>31u\x1b[?u\x1b[c")
         }
     }
 
