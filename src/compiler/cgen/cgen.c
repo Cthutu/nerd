@@ -515,6 +515,13 @@ internal void cgen_define_type(CGen* c, u32 id)
     c->module          = old;
 }
 
+internal bool   cgen_resolve(CGen* c,
+                             u32   module,
+                             u32   index,
+                             u32   expected,
+                             u32*  out_module,
+                             u32*  out_fn,
+                             u32   depth);
 internal CValue cgen_expr(CGen* c, u32 index);
 internal CValue cgen_lvalue(CGen* c, u32 index);
 internal CValue cgen_coerce(CGen* c, CValue v, u32 t);
@@ -1437,10 +1444,30 @@ internal CValue cgen_control(CGen* c, const HirExpr* e)
     }
     CValue iterator  = {0};
     u32    next_type = U32_MAX;
+    cstr   next_name = NULL;
     if (custom) {
         iterator = cgen_lvalue(c, loop->iterable_expr_index);
-        next_type =
-            cgen_sema(c)->decls[loop->iterator_next_decl_index].type_index;
+        if (loop->iterator_next_callee_expr_index != U32_MAX) {
+            u32 callee = loop->iterator_next_callee_expr_index;
+            next_type  = cgen_hir(c)->exprs[callee].type_index;
+            u32 owner = U32_MAX, function = U32_MAX;
+            if (!cgen_resolve(c,
+                              c->module,
+                              callee,
+                              c->offsets[c->module] + next_type,
+                              &owner,
+                              &function,
+                              0)) {
+                cgen_error(c, "unresolved iterator specialization", callee);
+                return (CValue){0};
+            }
+            next_name = cgen_function(c, owner, function);
+        } else {
+            next_type =
+                cgen_sema(c)->decls[loop->iterator_next_decl_index].type_index;
+            next_name =
+                cgen_decl(c, c->module, loop->iterator_next_decl_index, 0);
+        }
     }
     CGEN_OUT("ncg_cond%u:;\n", id);
     if (loop->condition_expr_index != U32_MAX) {
@@ -1451,12 +1478,9 @@ internal CValue cgen_control(CGen* c, const HirExpr* e)
         CGEN_OUT("if(!(%s)) goto ncg_else%u;\n", end, id);
     }
     if (custom) {
-        CValue next = cgen_temp(
-            c,
-            cgen_type(c, next_type)->return_type,
-            CF("%s(&(%s))",
-               cgen_decl(c, c->module, loop->iterator_next_decl_index, 0),
-               iterator.text));
+        CValue next = cgen_temp(c,
+                                cgen_type(c, next_type)->return_type,
+                                CF("%s(&(%s))", next_name, iterator.text));
         CGEN_OUT("if(%s.tag!=1)goto ncg_else%u;\n", next.text, id);
         u32 it = cgen_field_type(c, next.type, 1);
         cgen_local(c, loop->item_local_index, it);

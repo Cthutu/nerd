@@ -4197,6 +4197,30 @@ internal u32 hir_lower_for(Hir*         hir,
             ? hir_lower_expr(
                   hir, lexer, ast, sema, for_info->iterable_node_index)
             : hir_no_index();
+    u32 iterator_callee = hir_no_index();
+    u32 iterator_symbol = sema->node_lowered_symbol_handles[node_index];
+    u32 iterator_decl   = sema->node_method_call_decl_indices[node_index];
+    for (u32 i = 0; i < array_count(sema->iterator_calls); ++i) {
+        const SemaIteratorCall* call = &sema->iterator_calls[i];
+        if (call->symbol_handle != iterator_symbol ||
+            call->decl_index != iterator_decl) {
+            continue;
+        }
+        u32 binding     = hir_decl_binding(hir, iterator_decl);
+        iterator_callee = hir_add_expr(
+            hir,
+            (HirExpr){
+                .kind          = HIR_EXPR_LocalRef,
+                .type_index    = call->type_index,
+                .symbol_handle = iterator_symbol,
+                .local_index   = sema_no_local(),
+                .ref_kind =
+                    binding != hir_no_index() ? HIR_REF_Binding : HIR_REF_Decl,
+                .ref_index =
+                    binding != hir_no_index() ? binding : iterator_decl,
+            });
+        break;
+    }
     u32 body_block_index = hir_lower_block_node(hir, lexer, ast, sema, node->b);
     u32 else_block_index =
         for_info->else_block_index != U32_MAX
@@ -4222,6 +4246,7 @@ internal u32 hir_lower_for(Hir*         hir,
         .item_symbol = for_info->item_symbol,
         .item_local_index =
             hir_find_scope_local(sema, for_scope, for_info->item_symbol),
+        .iterator_next_callee_expr_index = iterator_callee,
         .iterator_next_decl_index =
             node_index < array_count(sema->node_method_call_decl_indices)
                 ? sema->node_method_call_decl_indices[node_index]
@@ -5334,10 +5359,13 @@ Hir hir_generate(const Lexer* lexer, const Ast* ast, const Sema* sema)
     for (u32 i = 0; i < array_count(sema->generic_fn_instantiations); ++i) {
         const SemaGenericFnInstantiation* inst =
             &sema->generic_fn_instantiations[i];
-        Sema inst_sema               = *sema;
-        inst_sema.node_decl_indices  = inst->node_decl_indices;
-        inst_sema.node_local_indices = inst->node_local_indices;
-        inst_sema.node_scope_indices = inst->node_scope_indices;
+        Sema inst_sema                    = *sema;
+        inst_sema.on_branch_local_indices = inst->on_branch_local_indices;
+        inst_sema.pattern_local_indices   = inst->pattern_local_indices;
+        inst_sema.pattern_type_indices    = inst->pattern_type_indices;
+        inst_sema.node_decl_indices       = inst->node_decl_indices;
+        inst_sema.node_local_indices      = inst->node_local_indices;
+        inst_sema.node_scope_indices      = inst->node_scope_indices;
         inst_sema.node_lowered_symbol_handles =
             inst->node_lowered_symbol_handles;
         inst_sema.node_compound_selected_decl_indices =

@@ -1404,16 +1404,15 @@ internal bool cst_parse_type_primary(CstParseState* state, u32* out_node)
             if (cst_current_token(state).kind == TK_LBracket) {
                 u32 lbracket = state->token_index;
                 cst_advance(state);
-                u32 first_arg = (u32)array_count(state->cst.tuple_items);
-                u32 arg_count = 0;
+                Array(u32) args = {0};
                 if (cst_current_token(state).kind != TK_RBracket) {
                     for (;;) {
                         u32 arg_node = 0;
                         if (!cst_parse_type(state, &arg_node)) {
+                            array_free(args);
                             return false;
                         }
-                        array_push(state->cst.tuple_items, arg_node);
-                        arg_count++;
+                        array_push(args, arg_node);
                         if (cst_current_token(state).kind != TK_Comma) {
                             break;
                         }
@@ -1421,8 +1420,17 @@ internal bool cst_parse_type_primary(CstParseState* state, u32* out_node)
                     }
                 }
                 if (!cst_consume(state, TK_RBracket)) {
+                    array_free(args);
                     return false;
                 }
+                // Nested applications append their own items while parsing.
+                // Publish this application's arguments only after all children.
+                u32 first_arg = (u32)array_count(state->cst.tuple_items);
+                u32 arg_count = (u32)array_count(args);
+                for (u32 i = 0; i < arg_count; ++i) {
+                    array_push(state->cst.tuple_items, args[i]);
+                }
+                array_free(args);
                 u32 apply_index =
                     (u32)array_count(state->cst.type_applications);
                 array_push(state->cst.type_applications,

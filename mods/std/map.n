@@ -1,0 +1,186 @@
+-- Nerd Standard Library (NSL) Copyright (c) 2026 Matt Davies Open-addressed
+-- maps with borrowed, immutable keys and shallow value copies.
+
+use std.hash
+
+-- Stores one entry inline; empty slots terminate a linear probe.
+Slot :: plex [K, V] {
+    occupied bool  -- Whether the slot contains an entry.
+    hash     u64   -- Cached hash used for probing and growth.
+    key      K     -- Borrowed key descriptor.
+    value    V     -- Shallow value copy.
+}
+
+-- Zero-initialised maps are ready to use. Do not copy an allocated map owner.
+pub Map :: plex [K, V] {
+    count usize           -- Number of stored entries.
+    slots [..]Slot[K, V]  -- Private backing storage; use the map operations.
+}
+
+-- Iteration copies the key descriptor and borrows the corresponding value.
+pub MapEntry :: plex [K, V] {
+    key   K   -- Shallow copy of the stored key.
+    value ^V  -- Borrowed pointer to the stored value.
+}
+
+-- Borrows slots and scans occupied entries without allocating.
+pub MapIterator :: plex [K, V] {
+    slots []Slot[K, V]  -- Borrowed backing storage.
+    index usize         -- Next slot to inspect.
+}
+
+impl [K, V] Map[K, V]
+where K: Hash,
+      K: Eq {
+
+    -- Finds a matching entry or the first empty slot. Storage must be nonempty.
+    find_slot :: fn (self: ^Self, key: K, hash: u64) -> usize {
+        mask  := self.slots.count - 1
+        index := hash.as(usize) & mask
+
+        for self.slots[index].occupied {
+            on self.slots[index].hash == hash &&
+                self.slots[index].key == key => return index
+            index = (index + 1) & mask
+        }
+        return index
+    }
+
+    -- Reserves space for at least count entries, retaining existing entries.
+    pub reserve :: fn (self: ^Self, count: usize) {
+        on count <= self.slots.count - self.slots.count / 4 => return
+        capacity : usize = 8
+        maximum          := (~0.as(usize)) / Slot[K, V].size
+
+        assert capacity <= maximum, "Map slot size exceeds the address space"
+        for count > capacity - capacity / 4 {
+            assert capacity <= maximum / 2, "Map capacity overflow"
+            capacity *= 2
+        }
+        replacement : [..]Slot[K, V]
+        replacement.resize_to(capacity)
+        for slot in self.slots {
+            on !slot.occupied => again
+            index := slot.hash.as(usize) & (capacity - 1)
+            for replacement[index].occupied {
+                index = (index + 1) & (capacity - 1)
+            }
+            replacement[index] = slot^
+        }
+        self.slots.free()
+        self.slots = replacement
+    }
+
+    -- Inserts or replaces a value. Replacement retains the original stored key.
+    pub set :: fn (self: ^Self, key: K, value: V) {
+        hash := key.hash()
+        on self.slots.count != 0 => {
+            index := self.find_slot(key, hash)
+            on self.slots[index].occupied => {
+                self.slots[index].value = value
+                return
+            }
+        }
+        assert self.count < ~0.as(usize), "Map count overflow"
+        self.reserve(self.count + 1)
+        index := self.find_slot(key, hash)
+        self.slots[index] = Slot[K, V] { occupied: yes hash key value }
+        self.count += 1
+    }
+
+    -- Borrows a value. Structural mutation may invalidate the returned pointer.
+    pub get_ptr :: fn (self: ^Self, key: K) -> ?^V {
+        on self.slots.count == 0 => return nil
+        index := self.find_slot(key, key.hash())
+        on !self.slots[index].occupied => return nil
+        return ^self.slots[index].value
+    }
+
+    -- Copies a value, distinguishing a missing key from any stored value.
+    pub get :: fn (self: ^Self, key: K) -> ?V {
+        on self.get_ptr(key) {
+            value  => return value^
+            else   => return nil
+        }
+    }
+
+    -- Reports whether a key exists without copying its value.
+    pub contains :: fn (self: ^Self, key: K) -> bool {
+        return self.get_ptr(key) != nil
+    }
+
+    -- Removes a key if present, shifting probe chains back without tombstones.
+    pub delete :: fn (self: ^Self, key: K) {
+        on self.slots.count == 0 => return
+        hole := self.find_slot(key, key.hash())
+        on !self.slots[hole].occupied => return
+        mask := self.slots.count - 1
+        scan := (hole + 1) & mask
+
+        for self.slots[scan].occupied {
+            home := self.slots[scan].hash.as(usize) & mask
+            on ((scan - home) & mask) >= ((scan - hole) & mask) => {
+                self.slots[hole] = self.slots[scan]
+                hole = scan
+            }
+            scan = (scan + 1) & mask
+        }
+        self.slots[hole].occupied = no
+        self.count -= 1
+    }
+
+    -- Removes entries while retaining capacity. Referenced allocations stay owned by callers.
+    pub clear :: fn (self: ^Self) {
+        for slot in self.slots {
+            slot.occupied = no
+        }
+        self.count = 0
+    }
+
+    -- Releases only the backing store and restores the allocation-free empty state.
+    pub free :: fn (self: ^Self) {
+        self.slots.free()
+        self.count = 0
+    }
+
+    -- Borrows the map for iteration. Do not structurally mutate it while iterating.
+    pub items :: fn (self: ^Self) -> MapIterator[K, V] {
+        return { slots: self.slots[..] index: 0 }
+    }
+
+}
+
+pub impl [K, V] Iterator[MapEntry[K, V]] for MapIterator[K, V] {
+
+    -- Returns the next key and borrowed value, or nil after the last entry.
+    next :: fn (self: ^Self) -> ?MapEntry[K, V] {
+        for self.index < self.slots.count {
+            index := self.index
+            self.index += 1
+            on self.slots[index].occupied => return MapEntry[K, V] { key: self.slots[index].key value: ^self.slots[index].value }
+        }
+        return nil
+    }
+
+}
+
+test "counts borrowed keys and reuses storage" {
+    counts : Map[string, u32]
+    defer counts.free()
+    for key in ["wolf", "gnoll", "wolf"] {
+        counts.set(key^, (counts.get(key^) \ 0) + 1)
+    }
+    assert counts.count == 2
+    assert counts.get("wolf") == 2
+    total : u32 = 0
+    for entry in counts.items() {
+        total += entry.value^
+    }
+    assert total == 3
+    counts.delete("wolf")
+    assert !counts.contains("wolf") && counts.count == 1
+    counts.clear()
+    assert counts.count == 0
+    counts.set("spider", 4)
+    assert counts.get("spider") == 4
+}

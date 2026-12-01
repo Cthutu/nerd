@@ -58,6 +58,30 @@ def main():
             assert 'forbidden-clang-invocation' not in result.stdout + result.stderr
             return result.stdout + result.stderr
 
+        # Generic type properties must not emit speculative unknown-type errors.
+        size_source = work / 'generic-size.n'
+        size_source.write_text('Pair :: plex [K,V] { key K value V }\n'
+                               'bytes :: fn [K,V] () -> usize { return Pair[K,V].size }\n'
+                               'main :: fn () { assert bytes[u32,u32]() == 8 }\n', encoding='utf-8')
+        assert not run('check', size_source).strip()
+        assert not run('build', '-o', work / ('generic-size.exe' if os.name == 'nt' else 'generic-size'),
+                       size_source).strip()
+        print('[PASS] generic type-size properties without spurious diagnostics')
+
+        # Recovering after a completed branch must release its temporary branch list.
+        branch_source = work / 'invalid-on-branch.n'
+        branch_source.write_text('main :: fn () { on yes { yes => 1 else => assert no } }\n', encoding='utf-8')
+        diagnostic = run('check', branch_source, success=False)
+        assert 'Missing value' in diagnostic, diagnostic
+        assert 'Memory leaks detected' not in diagnostic, diagnostic
+        print('[PASS] invalid branch recovery without parser allocation leaks')
+
+        missing_hash = work / 'missing-hash.n'
+        missing_hash.write_text('use std.map\nmain :: fn () {\n'
+                                ' map: Map[f64,u32]\n defer map.free()\n map.set(1.0,2)\n}\n', encoding='utf-8')
+        assert 'Hash implementation' in run('check', missing_hash, success=False)
+        print('[PASS] unsupported map keys report the Hash requirement')
+
         # Definition-location notes and explanatory notes share cyan prefixes.
         note_source = work / 'missing-trait.n'
         note_source.write_text('Hash :: plex { bytes [20]u8 }\n'

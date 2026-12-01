@@ -79,7 +79,22 @@ typedef struct {
     bool                  imported;
 } SemaKnownCallSignature;
 
+typedef struct SemaActiveModule {
+    const Lexer*             lexer;
+    const Ast*               ast;
+    Sema*                    sema;
+    struct SemaActiveModule* previous;
+} SemaActiveModule;
+internal thread_local SemaActiveModule* g_sema_active_modules;
+
 internal thread_local SemaTypeSubstitution g_sema_type_subst = {0};
+internal thread_local const Lexer*         g_sema_type_subst_lexer;
+
+internal SemaTypeSubstitution sema_current_type_substitution(const Lexer* lexer)
+{
+    return lexer == g_sema_type_subst_lexer ? g_sema_type_subst
+                                            : (SemaTypeSubstitution){0};
+}
 
 internal u32  sema_builtin_type(Sema* sema, SemaTypeKind kind);
 internal u32  sema_type_index_for_name(Sema* sema, string name);
@@ -985,6 +1000,17 @@ internal u32 sema_named_type_symbol(const Sema* sema, u32 type_index)
     return U32_MAX;
 }
 
+// Module identity must survive publication of a stack-local analysis result.
+internal const void* sema_type_source_identity(const Sema* sema)
+{
+    if (sema->program != NULL &&
+        sema->current_module_index < array_count(sema->program->modules)) {
+        return &sema->program->modules[sema->current_module_index]
+                    .front_end.sema;
+    }
+    return sema;
+}
+
 u32 sema_import_type(Lexer*       dst_lexer,
                      Sema*        dst_sema,
                      const Lexer* src_lexer,
@@ -1002,7 +1028,8 @@ u32 sema_import_type(Lexer*       dst_lexer,
     // Recover the original record identity instead of rebuilding its cycle.
     for (u32 i = 0; i < array_count(src_sema->imported_records); ++i) {
         const SemaImportedRecord* record = &src_sema->imported_records[i];
-        if (record->complete && record->source == dst_sema &&
+        if (record->complete &&
+            record->source == sema_type_source_identity(dst_sema) &&
             record->destination_type == src_type_index) {
             return record->source_type;
         }
@@ -1172,7 +1199,7 @@ u32 sema_import_type(Lexer*       dst_lexer,
             // stable index rather than recursively importing the same record.
             for (u32 i = 0; i < array_count(dst_sema->imported_records); ++i) {
                 SemaImportedRecord* record = &dst_sema->imported_records[i];
-                if (record->source != src_sema ||
+                if (record->source != sema_type_source_identity(src_sema) ||
                     record->source_type != src_type_index) {
                     continue;
                 }
@@ -1195,8 +1222,8 @@ u32 sema_import_type(Lexer*       dst_lexer,
             }
             array_push(dst_sema->imported_records,
                        ((SemaImportedRecord){
-                           .source           = src_sema,
-                           .source_type      = src_type_index,
+                           .source      = sema_type_source_identity(src_sema),
+                           .source_type = src_type_index,
                            .destination_type = sema_no_type(),
                            .name_symbol      = name_symbol,
                        }));
@@ -2113,6 +2140,10 @@ internal void sema_import_public_methods_from_module(Lexer* dst_lexer,
                                                      Sema*  sema,
                                                      const ModuleInfo* module,
                                                      u32 module_index);
+internal void sema_import_generic_trait_evidence(Lexer*       dst_lexer,
+                                                 Sema*        dst,
+                                                 const Lexer* caller_lexer,
+                                                 const Sema*  caller);
 internal bool
 sema_import_implicit_core_method(Lexer* lexer, Sema* sema, u32 method_symbol);
 internal bool
@@ -3030,6 +3061,11 @@ internal bool sema_try_eval_integer_constant(const Lexer* lexer,
         }
     case AK_Field:
         {
+            // This property is not an enum discriminant. Do not resolve an
+            // uninstantiated generic receiver while probing for constants.
+            if (string_eq(lex_symbol(lexer, node->b), s("size"))) {
+                return false;
+            }
             u32 qualified_type = sema_no_type();
             if (!sema_try_resolve_type_symbol(
                     lexer, ast, (Sema*)sema, node->a, &qualified_type) ||
@@ -3877,15 +3913,28 @@ internal bool sema_imported_decl_source(Sema*           sema,
             decl->import_module_index >= array_count(sema->program->modules)) {
             return imported;
         }
-        ProgramInfo* program = (ProgramInfo*)sema->program;
-        ModuleInfo*  module  = &program->modules[decl->import_module_index];
-        if (decl->import_decl_index >=
-            array_count(module->front_end.sema.decls)) {
+        ProgramInfo* program     = (ProgramInfo*)sema->program;
+        ModuleInfo*  module      = &program->modules[decl->import_module_index];
+        Sema*        source_sema = &module->front_end.sema;
+        const Lexer* source_lexer = &module->front_end.lexer;
+        const Ast*   source_ast   = &module->front_end.ast;
+        for (SemaActiveModule* active = g_sema_active_modules; active != NULL;
+             active                   = active->previous) {
+            if (active->sema->program == sema->program &&
+                active->sema->current_module_index ==
+                    decl->import_module_index) {
+                source_sema  = active->sema;
+                source_lexer = active->lexer;
+                source_ast   = active->ast;
+                break;
+            }
+        }
+        if (decl->import_decl_index >= array_count(source_sema->decls)) {
             return false;
         }
-        *out_lexer      = &module->front_end.lexer;
-        *out_ast        = &module->front_end.ast;
-        *out_sema       = &module->front_end.sema;
+        *out_lexer      = source_lexer;
+        *out_ast        = source_ast;
+        *out_sema       = source_sema;
         *out_decl_index = decl->import_decl_index;
         imported        = true;
         sema            = *out_sema;
@@ -4419,6 +4468,45 @@ internal void sema_import_public_methods_from_module(Lexer* dst_lexer,
                                     source_sema,
                                     source_method->decl_index,
                                     imported_decl);
+    }
+}
+
+// Carry the caller's trait evidence into an imported generic specialisation.
+// Private implementations stay private and are not added to module exports.
+internal void sema_import_generic_trait_evidence(Lexer*       dst_lexer,
+                                                 Sema*        dst,
+                                                 const Lexer* caller_lexer,
+                                                 const Sema*  caller)
+{
+    if (caller == dst || caller->program != dst->program) {
+        return;
+    }
+    for (u32 i = 0; i < array_count(caller->methods); ++i) {
+        SemaMethod      method = caller->methods[i];
+        const SemaDecl* decl   = &caller->decls[method.decl_index];
+        if (!method.is_trait_impl ||
+            decl->import_module_index != sema_no_decl()) {
+            continue;
+        }
+        u32 symbol = sema_import_symbol_handle(
+            dst_lexer, caller_lexer, decl->symbol_handle);
+        u32 type = sema_import_type(
+            dst_lexer, dst, caller_lexer, caller, decl->type_index);
+        u32 imported =
+            sema_ensure_module_export_decl(dst,
+                                           symbol,
+                                           type,
+                                           decl->kind,
+                                           caller->current_module_index,
+                                           method.decl_index);
+        if (sema_find_method_for_decl(dst, imported) != NULL) {
+            continue;
+        }
+        method.symbol_handle = sema_import_symbol_handle(
+            dst_lexer, caller_lexer, method.symbol_handle);
+        method.decl_index = imported;
+        method.is_public  = false;
+        array_push(dst->methods, method);
     }
 }
 
@@ -9221,7 +9309,7 @@ internal bool sema_collect_function_locals(const Lexer* lexer,
     }
     const AstFnSignature* signature = &ast->fn_signatures[fn_start->a];
     if (signature->generic_params_index != U32_MAX &&
-        g_sema_type_subst.count == 0) {
+        sema_current_type_substitution(lexer).count == 0) {
         return error_0339_generics_not_implemented(
             lexer->source,
             sema_node_span(lexer, fn_def),
@@ -10211,8 +10299,11 @@ internal bool sema_resolve_node_refs(const Lexer* lexer,
                            sema->decls[base].kind == SK_GenericTypeAlias;
                 }
                 if (first->kind == AK_SymbolRef && local == sema_no_local()) {
-                    for (u32 j = 0; j < g_sema_type_subst.count; ++j) {
-                        type |= g_sema_type_subst.param_symbols[j] == first->a;
+                    for (u32 j = 0;
+                         j < sema_current_type_substitution(lexer).count;
+                         ++j) {
+                        type |= sema_current_type_substitution(lexer)
+                                    .param_symbols[j] == first->a;
                     }
                 }
                 if (first->kind == AK_Field) {
@@ -12930,8 +13021,12 @@ internal bool sema_resolve_type_node(const Lexer* lexer,
                                      u32          node_index,
                                      u32*         out_type_index)
 {
-    return sema_resolve_type_node_ex(
-        lexer, ast, sema, node_index, g_sema_type_subst, out_type_index);
+    return sema_resolve_type_node_ex(lexer,
+                                     ast,
+                                     sema,
+                                     node_index,
+                                     sema_current_type_substitution(lexer),
+                                     out_type_index);
 }
 
 //------------------------------------------------------------------------------
@@ -13244,6 +13339,9 @@ internal bool sema_explicit_enum_integer_depth(const Lexer* lexer,
             lexer, ast, sema, node->a, depth + 1, out_value);
     }
     if (node->kind == AK_Field) {
+        if (string_eq(lex_symbol(lexer, node->b), s("size"))) {
+            return false;
+        }
         u32 type = sema_no_type();
         if (sema_try_resolve_qualified_type_node(
                 lexer, ast, sema, node->a, &type) &&
@@ -13388,12 +13486,13 @@ internal bool sema_try_resolve_type_symbol(const Lexer* lexer,
             sema->node_decl_indices[node_index] = decl;
             sema->node_is_type_expr[node_index] = true;
             sema_mark_type_expr_nodes(ast, sema, node_index);
-            return sema_resolve_generic_type_application(lexer,
-                                                         ast,
-                                                         sema,
-                                                         node_index,
-                                                         g_sema_type_subst,
-                                                         out_type_index);
+            return sema_resolve_generic_type_application(
+                lexer,
+                ast,
+                sema,
+                node_index,
+                sema_current_type_substitution(lexer),
+                out_type_index);
         }
         return false;
     }
@@ -13410,9 +13509,10 @@ internal bool sema_try_resolve_type_symbol(const Lexer* lexer,
 
     u32 type_index = sema_type_index_for_name(sema, lex_symbol(lexer, node->a));
     if (type_index == sema_no_type()) {
-        for (u32 i = 0; i < g_sema_type_subst.count; ++i) {
-            if (g_sema_type_subst.param_symbols[i] == node->a) {
-                type_index = g_sema_type_subst.arg_types[i];
+        for (u32 i = 0; i < sema_current_type_substitution(lexer).count; ++i) {
+            if (sema_current_type_substitution(lexer).param_symbols[i] ==
+                node->a) {
+                type_index = sema_current_type_substitution(lexer).arg_types[i];
                 break;
             }
         }
@@ -13441,13 +13541,13 @@ internal bool sema_try_resolve_qualified_type_node(const Lexer* lexer,
 {
     const AstNode* node = &ast->nodes[node_index];
     if (node->kind == AK_TypeApply) {
-        bool ok =
-            sema_resolve_generic_type_application(lexer,
-                                                  ast,
-                                                  sema,
-                                                  node_index,
-                                                  (SemaTypeSubstitution){0},
-                                                  out_type_index);
+        bool ok = sema_resolve_generic_type_application(
+            lexer,
+            ast,
+            sema,
+            node_index,
+            sema_current_type_substitution(lexer),
+            out_type_index);
         if (ok) {
             sema->node_is_type_expr[node_index] = true;
         }
@@ -13486,7 +13586,7 @@ internal bool sema_try_resolve_qualified_type_node(const Lexer* lexer,
             node->a,
             args,
             (u32)array_count(args),
-            (SemaTypeSubstitution){0},
+            sema_current_type_substitution(lexer),
             out_type_index);
         array_free(args);
         if (ok) {
@@ -14420,10 +14520,18 @@ internal bool sema_type_is_core_option_like(const Sema* sema,
     return true;
 }
 
+internal u32 sema_find_generic_iterator_method(const Lexer* lexer,
+                                               const Ast*   ast,
+                                               Sema*        sema,
+                                               u32          for_node_index,
+                                               u32          iterable_type,
+                                               u32*         out_item_type);
+
 internal u32 sema_find_core_iterator_method_decl(const Lexer* lexer,
                                                  const Ast*   ast,
                                                  Sema*        sema,
                                                  u32          iterable_type,
+                                                 u32          for_node_index,
                                                  u32*         out_item_type)
 {
     if (out_item_type != NULL) {
@@ -14431,6 +14539,19 @@ internal u32 sema_find_core_iterator_method_decl(const Lexer* lexer,
     }
     u32 iterator_trait =
         sema_find_core_trait_symbol(lexer, sema, s("Iterator"));
+    if (iterator_trait == sema_no_decl()) {
+        InternAddResult ignored = {0};
+        u32 symbol = lex_add_symbol((Lexer*)lexer, s("Iterator"), &ignored);
+        if (sema_find_symbol_handle_by_name(lexer, s("Iterator")) ==
+            sema_no_decl()) {
+            array_push(((Lexer*)lexer)->symbol_handles, symbol);
+        }
+        if (!sema_import_implicit_core_decls(lexer, sema)) {
+            return sema_no_decl();
+        }
+        iterator_trait =
+            sema_find_core_trait_symbol(lexer, sema, s("Iterator"));
+    }
     if (iterator_trait == sema_no_decl() || iterable_type == sema_no_type()) {
         return sema_no_decl();
     }
@@ -14521,7 +14642,8 @@ internal u32 sema_find_core_iterator_method_decl(const Lexer* lexer,
         return method->decl_index;
     }
 
-    return sema_no_decl();
+    return sema_find_generic_iterator_method(
+        lexer, ast, sema, for_node_index, iterable_type, out_item_type);
 }
 
 internal u32 sema_find_core_default_method_decl(const Lexer* lexer,
@@ -14773,14 +14895,22 @@ typedef struct {
     Array(bool) node_is_type_expr;
     Array(bool) node_const_known;
     Array(i64) node_const_values;
+    Array(u32) on_branch_local_indices;
+    Array(u32) pattern_local_indices;
+    Array(u32) pattern_type_indices;
 } SemaNodeTablesSnapshot;
 
 internal SemaNodeTablesSnapshot sema_snapshot_node_tables(const Sema* sema)
 {
     return (SemaNodeTablesSnapshot){
-        .node_decl_indices  = sema_copy_u32_array(sema->node_decl_indices),
-        .node_local_indices = sema_copy_u32_array(sema->node_local_indices),
-        .node_scope_indices = sema_copy_u32_array(sema->node_scope_indices),
+        .on_branch_local_indices =
+            sema_copy_u32_array(sema->on_branch_local_indices),
+        .pattern_local_indices =
+            sema_copy_u32_array(sema->pattern_local_indices),
+        .pattern_type_indices = sema_copy_u32_array(sema->pattern_type_indices),
+        .node_decl_indices    = sema_copy_u32_array(sema->node_decl_indices),
+        .node_local_indices   = sema_copy_u32_array(sema->node_local_indices),
+        .node_scope_indices   = sema_copy_u32_array(sema->node_scope_indices),
         .node_lowered_symbol_handles =
             sema_copy_u32_array(sema->node_lowered_symbol_handles),
         .node_compound_selected_decl_indices =
@@ -14804,6 +14934,10 @@ internal SemaNodeTablesSnapshot sema_snapshot_node_tables(const Sema* sema)
 
 internal void sema_free_live_node_tables(Sema* sema)
 {
+    array_free(sema->on_branch_local_indices);
+    array_free(sema->pattern_local_indices);
+    array_free(sema->pattern_type_indices);
+
     array_free(sema->node_decl_indices);
     array_free(sema->node_local_indices);
     array_free(sema->node_scope_indices);
@@ -14841,10 +14975,13 @@ internal void sema_restore_node_tables(Sema*                   sema,
         snapshot->node_method_call_explicit_traits;
     sema->node_implicit_array_type_indices =
         snapshot->node_implicit_array_type_indices;
-    sema->node_is_type_expr = snapshot->node_is_type_expr;
-    sema->node_const_known  = snapshot->node_const_known;
-    sema->node_const_values = snapshot->node_const_values;
-    *snapshot               = (SemaNodeTablesSnapshot){0};
+    sema->node_is_type_expr       = snapshot->node_is_type_expr;
+    sema->node_const_known        = snapshot->node_const_known;
+    sema->node_const_values       = snapshot->node_const_values;
+    sema->on_branch_local_indices = snapshot->on_branch_local_indices;
+    sema->pattern_local_indices   = snapshot->pattern_local_indices;
+    sema->pattern_type_indices    = snapshot->pattern_type_indices;
+    *snapshot                     = (SemaNodeTablesSnapshot){0};
 }
 
 internal u64 sema_hash_u64(u64 hash, u64 value)
@@ -15211,51 +15348,78 @@ bool sema_bind_generic_type_node(const Lexer*            lexer,
     if (type_node->kind == AK_TypeApply) {
         const AstTypeApplyInfo* apply  = &ast->type_applications[type_node->a];
         const AstNode*          target = &ast->nodes[apply->target_node_index];
-        if (target->kind == AK_SymbolRef) {
-            u32 decl_index = sema_find_decl(sema, target->a);
-            if (decl_index != sema_no_decl() &&
-                sema->decls[decl_index].kind == SK_GenericTypeAlias &&
-                sema->decls[decl_index].value_node_index != sema_no_decl()) {
-                u32 template_node = sema_unwrap_type_candidate_node(
-                    ast, sema->decls[decl_index].value_node_index);
-                u32 template_generic_index =
-                    sema_type_node_generic_params_index(ast, template_node);
-                if (template_generic_index == U32_MAX) {
-                    return false;
-                }
-
-                const AstGenericParams* template_generic =
-                    &ast->generic_params[template_generic_index];
-                if (apply->arg_count != template_generic->symbol_count) {
-                    return false;
-                }
-
-                Array(u32) template_arg_types = NULL;
-                for (u32 i = 0; i < template_generic->symbol_count; ++i) {
-                    array_push(template_arg_types, sema_no_type());
-                }
-
-                bool matched = sema_bind_generic_type_node(lexer,
-                                                           ast,
-                                                           sema,
-                                                           template_generic,
-                                                           template_node,
-                                                           actual_type,
-                                                           template_arg_types);
-                for (u32 i = 0; matched && i < apply->arg_count; ++i) {
-                    matched = template_arg_types[i] != sema_no_type() &&
-                              sema_bind_generic_type_node(
-                                  lexer,
-                                  ast,
-                                  sema,
-                                  generic,
-                                  ast->tuple_items[apply->first_arg + i],
-                                  template_arg_types[i],
-                                  arg_types);
-                }
-                array_free(template_arg_types);
-                return matched;
+        u32 decl_index                 = target->kind == AK_SymbolRef
+                                             ? sema_find_decl(sema, target->a)
+                                             : sema_no_decl();
+        if (target->kind == AK_Field &&
+            !sema_resolve_module_member_decl(
+                lexer, ast, sema, apply->target_node_index, &decl_index)) {
+            return false;
+        }
+        if (decl_index != sema_no_decl() &&
+            sema->decls[decl_index].kind == SK_GenericTypeAlias) {
+            const Lexer* source_lexer      = lexer;
+            const Ast*   source_ast        = ast;
+            Sema*        source_sema       = sema;
+            u32          source_decl_index = decl_index;
+            bool imported = sema_imported_decl_source(sema,
+                                                      &sema->decls[decl_index],
+                                                      &source_lexer,
+                                                      &source_ast,
+                                                      &source_sema,
+                                                      &source_decl_index);
+            u32  template_node = sema_unwrap_type_candidate_node(
+                source_ast,
+                source_sema->decls[source_decl_index].value_node_index);
+            u32 params =
+                sema_type_node_generic_params_index(source_ast, template_node);
+            if (params == U32_MAX) {
+                return false;
             }
+            const AstGenericParams* template_generic =
+                &source_ast->generic_params[params];
+            if (apply->arg_count != template_generic->symbol_count) {
+                return false;
+            }
+            Array(u32) template_arg_types = NULL;
+            for (u32 i = 0; i < template_generic->symbol_count; ++i) {
+                array_push(template_arg_types, sema_no_type());
+            }
+            u32  source_actual = imported
+                                     ? sema_import_type((Lexer*)source_lexer,
+                                                        source_sema,
+                                                        lexer,
+                                                        sema,
+                                                        actual_type)
+                                     : actual_type;
+            bool matched = sema_bind_generic_type_node(source_lexer,
+                                                       source_ast,
+                                                       source_sema,
+                                                       template_generic,
+                                                       template_node,
+                                                       source_actual,
+                                                       template_arg_types);
+            for (u32 i = 0; matched && i < apply->arg_count; ++i) {
+                u32 argument = template_arg_types[i];
+                if (argument != sema_no_type() && imported) {
+                    argument = sema_import_type((Lexer*)lexer,
+                                                sema,
+                                                source_lexer,
+                                                source_sema,
+                                                argument);
+                }
+                matched = argument != sema_no_type() &&
+                          sema_bind_generic_type_node(
+                              lexer,
+                              ast,
+                              sema,
+                              generic,
+                              ast->tuple_items[apply->first_arg + i],
+                              argument,
+                              arg_types);
+            }
+            array_free(template_arg_types);
+            return matched;
         }
     }
 
@@ -15782,8 +15946,9 @@ internal u32 sema_direct_generic_param_symbol_from_type_node(
         return U32_MAX;
     }
 
-    for (u32 i = 0; i < g_sema_type_subst.count; ++i) {
-        if (g_sema_type_subst.param_symbols[i] == type_node->a) {
+    for (u32 i = 0; i < sema_current_type_substitution(lexer).count; ++i) {
+        if (sema_current_type_substitution(lexer).param_symbols[i] ==
+            type_node->a) {
             return type_node->a;
         }
     }
@@ -16195,8 +16360,10 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
         array_push(sema->type_param_bit_storage_types, sema_no_type());
     }
 
-    SemaTypeSubstitution previous = g_sema_type_subst;
-    g_sema_type_subst             = (SemaTypeSubstitution){
+    SemaTypeSubstitution previous             = g_sema_type_subst;
+    const Lexer*         previous_subst_lexer = g_sema_type_subst_lexer;
+    g_sema_type_subst_lexer                   = lexer;
+    g_sema_type_subst                         = (SemaTypeSubstitution){
         .param_symbols = &ast->generic_param_symbols[generic->first_symbol],
         .arg_types     = arg_types,
         .count         = generic->symbol_count,
@@ -16211,7 +16378,8 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
                                       sema_no_scope(),
                                       decl->value_node_index,
                                       sema)) {
-        g_sema_type_subst = previous;
+        g_sema_type_subst       = previous;
+        g_sema_type_subst_lexer = previous_subst_lexer;
         sema_restore_node_tables(sema, &node_tables);
         return false;
     }
@@ -16223,11 +16391,13 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
                               decl->value_node_index,
                               sema_no_type(),
                               &type_index)) {
-        g_sema_type_subst = previous;
+        g_sema_type_subst       = previous;
+        g_sema_type_subst_lexer = previous_subst_lexer;
         sema_restore_node_tables(sema, &node_tables);
         return false;
     }
-    g_sema_type_subst = previous;
+    g_sema_type_subst       = previous;
+    g_sema_type_subst_lexer = previous_subst_lexer;
     if (!sema_validate_arena_copies(lexer, ast, sema)) {
         sema_restore_node_tables(sema, &node_tables);
         return false;
@@ -16237,6 +16407,12 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
     array_push(
         sema->generic_fn_instantiations,
         (SemaGenericFnInstantiation){
+            .on_branch_local_indices =
+                sema_copy_u32_array(sema->on_branch_local_indices),
+            .pattern_local_indices =
+                sema_copy_u32_array(sema->pattern_local_indices),
+            .pattern_type_indices =
+                sema_copy_u32_array(sema->pattern_type_indices),
             .symbol_handle       = symbol,
             .template_decl_index = decl_index,
             .fn_node_index       = decl->value_node_index,
@@ -16292,6 +16468,8 @@ sema_instantiate_imported_generic_function(const Lexer*    lexer,
                                    &source_decl_index)) {
         return false;
     }
+    sema_import_generic_trait_evidence(
+        (Lexer*)source_lexer, source_sema, lexer, sema);
     const SemaDecl* source_decl = &source_sema->decls[source_decl_index];
     ASSERT(source_decl->kind == SK_GenericFunction,
            "Expected imported generic function");
@@ -16856,12 +17034,17 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
 {
     const AstNode*     call_node          = &ast->nodes[call_node_index];
     const AstCallInfo  interpolation_call = {0};
-    const AstCallInfo* call               = call_node->kind == AK_InterpPartExpr
-                                                ? &interpolation_call
-                                                : &ast->calls[call_node->b];
-    *out_found                            = false;
-    bool                   found_trait_call = false;
-    SemaResolvedMethodCall trait_call       = {0};
+    const AstCallInfo* call =
+        (call_node->kind == AK_InterpPartExpr || call_node->kind == AK_For)
+            ? &interpolation_call
+            : &ast->calls[call_node->b];
+    u32 callee_node_index = call_node->kind == AK_For
+                                ? ast->fors[call_node->a].iterable_node_index
+                                : call_node->a;
+    *out_found            = false;
+    bool                   found_trait_call        = false;
+    bool                   trait_call_exact_target = false;
+    SemaResolvedMethodCall trait_call              = {0};
 
     if (!seed_arg_contexts &&
         !sema_import_implicit_core_method((Lexer*)lexer, sema, method_symbol)) {
@@ -16872,7 +17055,8 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
     for (u32 pass = first_pass; pass < 2; ++pass) {
         bool want_trait_method = pass == 1;
         for (u32 i = 0; i < array_count(sema->methods); ++i) {
-            const SemaMethod* method = &sema->methods[i];
+            SemaMethod        method_value = sema->methods[i];
+            const SemaMethod* method       = &method_value;
             if (method->symbol_handle != method_symbol ||
                 method->is_trait_impl != want_trait_method) {
                 continue;
@@ -16908,6 +17092,12 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                 continue;
             }
 
+            SemaMethod source_method_value = *source_method;
+            source_method                  = &source_method_value;
+            if (imported) {
+                sema_import_generic_trait_evidence(
+                    (Lexer*)source_lexer, source_sema, lexer, sema);
+            }
             const SemaDecl* source_decl =
                 &source_sema->decls[source_decl_index];
             if (source_decl->value_node_index >=
@@ -16995,18 +17185,20 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                          : receiver_type;
             u32  source_target_receiver = source_receiver_type;
             bool target_matched         = true;
+            bool exact_target_match     = true;
             bool receiver_deferred =
                 generic != NULL && source_receiver_type == sema_no_type();
             if (generic != NULL) {
-                target_matched = receiver_deferred ||
-                                 sema_bind_generic_type_node(
-                                     source_lexer,
-                                     source_ast,
-                                     source_sema,
-                                     generic,
-                                     source_method->target_type_node_index,
-                                     source_target_receiver,
-                                     source_arg_types);
+                target_matched     = receiver_deferred ||
+                                     sema_bind_generic_type_node(
+                                         source_lexer,
+                                         source_ast,
+                                         source_sema,
+                                         generic,
+                                         source_method->target_type_node_index,
+                                         source_target_receiver,
+                                         source_arg_types);
+                exact_target_match = target_matched;
                 if (!target_matched && source_receiver_type != sema_no_type() &&
                     source_sema->types[source_receiver_type].kind ==
                         STK_Pointer) {
@@ -17038,6 +17230,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                                                        source_target_type);
                     target_matched =
                         sema_type_matches(sema, target_type, receiver_type);
+                    exact_target_match = target_matched;
                     if (!target_matched && receiver_type != sema_no_type() &&
                         sema->types[receiver_type].kind == STK_Pointer) {
                         u32 pointer_target =
@@ -17049,6 +17242,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                     target_matched = sema_type_matches(source_sema,
                                                        source_target_type,
                                                        source_target_receiver);
+                    exact_target_match = target_matched;
                     if (!target_matched &&
                         source_receiver_type != sema_no_type() &&
                         source_sema->types[source_receiver_type].kind ==
@@ -17136,7 +17330,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                 sema_preserve_concrete_method_call_type(lexer,
                                                         sema,
                                                         call_node_index,
-                                                        call_node->a,
+                                                        callee_node_index,
                                                         source_lexer,
                                                         source_ast,
                                                         source_sema,
@@ -17158,7 +17352,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                 sema_preserve_concrete_method_call_type(lexer,
                                                         sema,
                                                         call_node_index,
-                                                        call_node->a,
+                                                        callee_node_index,
                                                         source_lexer,
                                                         source_ast,
                                                         source_sema,
@@ -17246,7 +17440,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                                 lexer,
                                 sema,
                                 call_node_index,
-                                call_node->a,
+                                callee_node_index,
                                 source_lexer,
                                 source_ast,
                                 source_sema,
@@ -17358,7 +17552,7 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                     array_free(source_arg_types);
                     return error_0304_type_mismatch(
                         lexer->source,
-                        sema_node_span(lexer, &ast->nodes[call_node->a]),
+                        sema_node_span(lexer, &ast->nodes[callee_node_index]),
                         s("inferable generic type parameter"),
                         lex_symbol(source_lexer, symbol));
                 }
@@ -17551,14 +17745,24 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                 *out_found = true;
                 return true;
             }
+            if (found_trait_call &&
+                exact_target_match != trait_call_exact_target) {
+                if (!exact_target_match) {
+                    continue;
+                }
+                trait_call              = resolved_call;
+                trait_call_exact_target = true;
+                continue;
+            }
             if (found_trait_call) {
                 return error_0348_ambiguous_method_call(
                     lexer->source,
-                    sema_node_span(lexer, &ast->nodes[call_node->a]),
+                    sema_node_span(lexer, &ast->nodes[callee_node_index]),
                     lex_symbol(lexer, method_symbol));
             }
-            trait_call       = resolved_call;
-            found_trait_call = true;
+            trait_call              = resolved_call;
+            found_trait_call        = true;
+            trait_call_exact_target = exact_target_match;
         }
         if (found_trait_call) {
             *out_call  = trait_call;
@@ -17976,6 +18180,53 @@ internal bool sema_error_unknown_member(const Lexer*   lexer,
                                      suggestion);
 }
 
+internal u32 sema_find_generic_iterator_method(const Lexer* lexer,
+                                               const Ast*   ast,
+                                               Sema*        sema,
+                                               u32          for_node_index,
+                                               u32          iterable_type,
+                                               u32*         out_item_type)
+{
+    u32 trait = sema_find_core_trait_symbol(lexer, sema, s("Iterator"));
+    if (trait == sema_no_decl()) {
+        return sema_no_decl();
+    }
+    InternAddResult ignored = {0};
+    u32             next  = lex_add_symbol((Lexer*)lexer, s("next"), &ignored);
+    bool            found = false;
+    SemaResolvedMethodCall call = {0};
+    if (!sema_try_resolve_method_call(lexer,
+                                      ast,
+                                      sema,
+                                      for_node_index,
+                                      iterable_type,
+                                      next,
+                                      U32_MAX,
+                                      trait,
+                                      0,
+                                      false,
+                                      &found,
+                                      &call) ||
+        !found) {
+        return sema_no_decl();
+    }
+    u32 item = sema_no_type();
+    if (!sema_type_is_core_option_like(
+            sema, sema->types[call.fn_type_index].return_type, &item)) {
+        return sema_no_decl();
+    }
+    sema->node_lowered_symbol_handles[for_node_index] =
+        call.lowered_symbol_handle;
+    array_push(sema->iterator_calls,
+               ((SemaIteratorCall){call.decl_index,
+                                   call.lowered_symbol_handle,
+                                   call.fn_type_index}));
+    if (out_item_type != NULL) {
+        *out_item_type = item;
+    }
+    return call.decl_index;
+}
+
 internal bool sema_try_resolve_associated_call(const Lexer* lexer,
                                                const Ast*   ast,
                                                Sema*        sema,
@@ -18057,6 +18308,12 @@ internal bool sema_try_resolve_associated_call(const Lexer* lexer,
             }
         }
 
+        SemaMethod source_method_value = *source_method;
+        source_method                  = &source_method_value;
+        if (imported) {
+            sema_import_generic_trait_evidence(
+                (Lexer*)source_lexer, source_sema, lexer, sema);
+        }
         const SemaDecl* source_decl = &source_sema->decls[source_decl_index];
         const AstNode*  source_fn_def =
             &source_ast->nodes[source_decl->value_node_index];
@@ -21318,7 +21575,7 @@ internal bool sema_infer_for_iterable_type(const Lexer*      lexer,
         default:
             item_type              = sema_no_type();
             u32 iterator_next_decl = sema_find_core_iterator_method_decl(
-                lexer, ast, sema, iterable_type, &item_type);
+                lexer, ast, sema, iterable_type, for_node_index, &item_type);
             if (iterator_next_decl != sema_no_decl()) {
                 if (for_node_index <
                     array_count(sema->node_method_call_decl_indices)) {
@@ -31583,8 +31840,10 @@ bool sema_analyse(const Lexer*           lexer,
                   const FrontEndOptions* options,
                   Sema*                  out_sema)
 {
-    Sema              sema              = {0};
-    SemaErrorTypes    error_types       = {lexer, ast, &sema};
+    Sema             sema         = {0};
+    SemaActiveModule active       = {lexer, ast, &sema, g_sema_active_modules};
+    g_sema_active_modules         = &active;
+    SemaErrorTypes    error_types = {lexer, ast, &sema};
     ErrorTypeResolver previous_resolver = error_type_resolver_select(
         (ErrorTypeResolver){sema_error_type_definitions, &error_types});
     FrontEndOptions effective_options =
@@ -31634,27 +31893,32 @@ bool sema_analyse(const Lexer*           lexer,
     if (!sema_collect_decls(lexer, ast, &effective_options, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     sema_register_compound_decls(ast, &sema);
     if (!sema_import_implicit_core_decls(lexer, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
-        return false;
-    }
-    if (!sema_validate_where_constraints(lexer, ast, &sema)) {
-        sema_done(&sema);
-        error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_collect_top_level_uses(lexer, ast, &effective_options, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
+        return false;
+    }
+    if (!sema_validate_where_constraints(lexer, ast, &sema)) {
+        sema_done(&sema);
+        error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_classify_type_aliases(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     for (u32 i = 0; i < array_count(ast->nodes); ++i) {
@@ -31692,37 +31956,44 @@ bool sema_analyse(const Lexer*           lexer,
     if (!sema_validate_trait_impls(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_resolve_symbol_refs(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_resolve_compounds(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_compound_signatures(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_generic_body_refs(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_all_loop_control(lexer, ast, options)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     sema_collect_deps(ast, &sema, &sema);
     if (!sema_order_decls(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     // Seeding can diagnose an incomplete initializer before declaration
@@ -31743,6 +32014,7 @@ bool sema_analyse(const Lexer*           lexer,
             sema_done(&sema);
         }
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_assign_decl_types(lexer, ast, &sema)) {
@@ -31751,43 +32023,51 @@ bool sema_analyse(const Lexer*           lexer,
              sema.recoverable_method_call_error)) {
             *out_sema = sema;
             error_type_resolver_select(previous_resolver);
+            g_sema_active_modules = active.previous;
             return false;
         }
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_trait_impl_signatures(lexer, ast, &sema) ||
         !sema_validate_impl_method_ownership(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_assign_local_types(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_arena_copies(lexer, ast, &sema) ||
         !sema_validate_va_lists(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_definite_assignment(lexer, ast, options, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (!sema_validate_unused_locals(lexer, ast, &sema)) {
         *out_sema = sema;
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
     if (effective_options.require_entry_point &&
         !sema_validate_entry_point(lexer, ast, &sema)) {
         sema_done(&sema);
         error_type_resolver_select(previous_resolver);
+        g_sema_active_modules = active.previous;
         return false;
     }
 
@@ -31795,6 +32075,7 @@ bool sema_analyse(const Lexer*           lexer,
 
     *out_sema = sema;
     error_type_resolver_select(previous_resolver);
+    g_sema_active_modules = active.previous;
     return true;
 }
 
@@ -31805,6 +32086,9 @@ void sema_done(Sema* sema)
 {
     for (u32 i = 0; i < array_count(sema->generic_fn_instantiations); ++i) {
         SemaGenericFnInstantiation* inst = &sema->generic_fn_instantiations[i];
+        array_free(inst->on_branch_local_indices);
+        array_free(inst->pattern_local_indices);
+        array_free(inst->pattern_type_indices);
         array_free(inst->node_decl_indices);
         array_free(inst->node_local_indices);
         array_free(inst->node_scope_indices);
@@ -31835,6 +32119,7 @@ void sema_done(Sema* sema)
     array_free(sema->compound_functions);
     array_free(sema->compound_candidates);
     array_free(sema->methods);
+    array_free(sema->iterator_calls);
     array_free(sema->equality_methods);
     array_free(sema->locals);
     array_free(sema->scopes);

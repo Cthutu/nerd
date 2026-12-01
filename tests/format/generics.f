@@ -92,3 +92,16 @@ main :: fn () {
     cell := cells.Cell[i32] { value: 42 }
     assert cell.value == 42
 }
+¬
+impl[K,V] Iterator[MapEntry[K,V]] for MapIterator[K,V]{next::fn(self:^Self)->?MapEntry[K,V]{return nil}}
+value:Box[Pair[i32,string]]
+¬
+impl [K, V] Iterator[MapEntry[K, V]] for MapIterator[K, V] {
+
+    next :: fn (self: ^Self) -> ?MapEntry[K, V] {
+        return nil
+    }
+
+}
+
+value: Box[Pair[i32, string]]

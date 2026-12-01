@@ -34,6 +34,9 @@ iteration binds integer values. User-defined
 iterator iteration is selected when the iterable type has a concrete
 `core.Iterator[Item]` implementation whose `next` method has type
 `fn (self: ^Iter) -> ?Item`; `nil` ends the loop and a present value binds the item.
+Generic and imported iterator implementations are specialised from the iterable
+type. Iterables returned by calls are evaluated once, and application code need
+not explicitly import or name the `Iterator` trait.
 
 `break` exits the nearest loop or the named labelled loop. `again` resumes the
 nearest loop or the named labelled loop. `break` may carry a value when the loop

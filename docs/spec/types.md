@@ -172,6 +172,9 @@ Generic functions and generic impl blocks may declare trait constraints with a
 multi-constraint clauses. Multiple constraints are comma-separated. Constraint
 trait names must resolve to known traits, and each concrete instantiation must
 have a matching implementation for every required trait.
+Imported generic functions and methods retain the caller's trait implementations
+for their concrete arguments, including private implementations belonging to the
+caller. This does not re-export those implementations from the library module.
 For local trait declarations, implementations must provide every required
 member with a compatible function signature after substituting the trait self
 type with the implementation target type. Duplicate concrete implementations

@@ -1,0 +1,136 @@
+-- Nerd Standard Library (NSL) Copyright (c) 2026 Matt Davies Non-cryptographic
+-- hashing. Equal keys must have equal hashes.
+
+pub Hash :: trait {
+    -- Returns a stable hash while the key's equality-relevant data is unchanged.
+    hash :: fn (self: ^Self) -> u64
+}
+
+MIX_FIRST  :: (0xbf58476d.as(u64) << 32) | 0x1ce4e5b9
+MIX_SECOND :: (0x94d049bb.as(u64) << 32) | 0x133111eb
+FNV_OFFSET :: (0xcbf29ce4.as(u64) << 32) | 0x84222325
+FNV_PRIME  :: 0x100000001b.as(u64)
+
+-- Avalanches an integer so nearby values distribute across a power-of-two
+-- table.
+mix :: fn (input: u64) -> u64 {
+    value := input
+
+    value = (value ~ (value >> 30)) * MIX_FIRST
+    value = (value ~ (value >> 27)) * MIX_SECOND
+    return value ~ (value >> 31)
+}
+
+pub impl Hash for u8 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for u16 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for u32 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for u64 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^)
+
+}
+
+pub impl Hash for usize {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for i8 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for i16 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for i32 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for i64 {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for isize {
+
+    -- Hashes the integer value without retaining its storage.
+    hash :: fn (self: ^Self) => mix(self^.as(u64))
+
+}
+
+pub impl Hash for bool {
+
+    -- Hashes false as zero and true as one.
+    hash :: fn (self: ^Self) -> u64 {
+        return on self^ { yes => mix(1) else => mix(0) }
+    }
+
+}
+
+pub impl Hash for string {
+
+    -- Hash counted bytes, including embedded NULs; storage is only borrowed.
+    hash :: fn (self: ^Self) -> u64 {
+        value := FNV_OFFSET
+        for byte in self^ {
+            value = (value ~ byte^.as(u64)) * FNV_PRIME
+        }
+        return mix(value)
+    }
+
+}
+
+pub impl [T] Hash for ^T {
+
+    -- Pointer keys use address identity, matching their built-in equality.
+    hash :: fn (self: ^Self) => mix(self^.as(usize).as(u64))
+
+}
+
+test "hashes equal values and counted string bytes" {
+    small := 42.as(u8)
+    wide  := 42.as(u64)
+
+    assert small.hash() == wide.hash()
+    bytes  : [3]u8 = [97, 0, 98]
+    copy   : [3]u8 = [97, 0, 98]
+    first          := bytes[..].as(string)
+    second         := copy[..].as(string)
+    prefix         := bytes[0..1].as(string)
+
+    assert first.hash() == second.hash()
+    assert first.hash() != prefix.hash()
+}

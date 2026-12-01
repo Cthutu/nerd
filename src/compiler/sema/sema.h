@@ -182,6 +182,12 @@ typedef struct {
 } SemaDeclDep;
 
 typedef struct {
+    u32 decl_index;
+    u32 symbol_handle;
+    u32 type_index;
+} SemaIteratorCall;
+
+typedef struct {
     u32 symbol_handle;
     u32 template_decl_index;
     u32 fn_node_index;
@@ -199,6 +205,9 @@ typedef struct {
     Array(bool) node_method_call_receiver_refs;
     Array(bool) node_method_call_receiver_derefs;
     Array(bool) node_method_call_explicit_traits;
+    Array(u32) on_branch_local_indices;
+    Array(u32) pattern_local_indices;
+    Array(u32) pattern_type_indices;
 } SemaGenericFnInstantiation;
 
 typedef struct {
@@ -275,6 +284,7 @@ typedef struct {
     Array(SemaCompoundFunction) compound_functions;
     Array(u32) compound_candidates;
     Array(SemaMethod) methods;
+    Array(SemaIteratorCall) iterator_calls;
     Array(SemaEqualityMethod) equality_methods;
     Array(SemaLocal) locals;
     Array(SemaScope) scopes;

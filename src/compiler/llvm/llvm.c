@@ -13971,12 +13971,31 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                 }
 
                 if (loop->iterator_next_decl_index != sema_no_decl()) {
-                    u32 function_index = U32_MAX;
-                    if (!llvm_function_index_for_decl(
-                            ctx,
-                            loop->iterator_next_decl_index,
-                            &function_index)) {
-                        return (LlvmValue){0};
+                    u32    function_index = U32_MAX;
+                    u32    next_type      = sema_no_type();
+                    string next_name      = {0};
+                    if (loop->iterator_next_callee_expr_index != U32_MAX) {
+                        u32 callee   = loop->iterator_next_callee_expr_index;
+                        next_type    = ctx->hir->exprs[callee].type_index;
+                        HirExpr call = {.kind              = HIR_EXPR_Call,
+                                        .callee_expr_index = callee};
+                        if (!llvm_generic_callee_name_for_call(
+                                ctx, &call, &next_name) &&
+                            !llvm_callee_name(
+                                ctx, function, callee, &next_name)) {
+                            return (LlvmValue){0};
+                        }
+                    } else {
+                        if (!llvm_function_index_for_decl(
+                                ctx,
+                                loop->iterator_next_decl_index,
+                                &function_index)) {
+                            return (LlvmValue){0};
+                        }
+                        next_type =
+                            ctx->hir->functions[function_index].type_index;
+                        next_name = llvm_function_name_string(
+                            ctx->hir, ctx->lexer, ctx->arena, function_index);
                     }
 
                     const HirExpr* iterable_expr =
@@ -13993,9 +14012,6 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                         return (LlvmValue){0};
                     }
 
-                    const HirFunction* next_function =
-                        &ctx->hir->functions[function_index];
-                    u32 next_type = next_function->type_index;
                     u32 option_type =
                         llvm_function_return_type(ctx->sema, next_type);
                     if (llvm_type_kind(ctx->sema, option_type) != STK_Enum ||
@@ -14079,8 +14095,6 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                               STRINGV(cond_label));
 
                     sb_format(ctx->sb, STRINGP ":\n", STRINGV(cond_label));
-                    string next_name = llvm_function_name_string(
-                        ctx->hir, ctx->lexer, ctx->arena, function_index);
                     string option_type_string =
                         llvm_type_string(ctx, option_type);
                     string self_type_string = llvm_type_string(

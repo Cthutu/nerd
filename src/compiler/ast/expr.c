@@ -1573,6 +1573,7 @@ ast_parse_on_expr(AstParseState* state, AstToken on_token, u32* out_node)
         }
 
         if (state->token.kind != TK_RBrace) {
+            array_free(branches);
             return error_0203_expected_token(
                 state->lexer->source,
                 ast_token_span(state, &state->token),
@@ -1904,6 +1905,7 @@ ast_parse_on_expr(AstParseState* state, AstToken on_token, u32* out_node)
                 ast_parse_on_branch_expr(state, &branch.expr_node_index);
             state->allow_statement_boundary = saved_statement_boundary;
             if (!parsed_branch_expr) {
+                array_free(branches);
                 return false;
             }
 

@@ -60,6 +60,8 @@ validating the language against the implementation, use
   Working notes for the evolving standard library surface.
 - [stdlib-maths.md](stdlib-maths.md)
   Scalar helpers, vectors, matrices, quaternions and the geometric convention.
+- [stdlib-map.md](stdlib-map.md)
+  Hash maps, borrowed keys, iteration and backing-store ownership.
 - [stdlib-system.md](stdlib-system.md)
   Desktop dialogs and browser/file-manager integration on Windows and Linux.
 - [stdlib-thread-sync.md](stdlib-thread-sync.md)

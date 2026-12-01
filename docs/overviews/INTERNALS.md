@@ -1,5 +1,28 @@
 # Internals
 
+Generic library specialisation retains the caller's trait evidence, including
+private implementations for caller-owned key types. Active module analysis
+frames make those declarations available before their results are published;
+imported-record caches use stable module identities. Implicit substitutions are
+scoped to their defining lexer, so identical symbol handles from another module
+cannot substitute unrelated types. Pattern binders and pattern types are saved
+and restored with each generic instantiation's node tables.
+
+CST generic type applications collect arguments separately from nested
+applications before publishing their contiguous range. Formatting preserves
+nested type arguments in fields, signatures and trait implementations.
+
+Top-level imports precede `where` validation. Qualified generic type expressions
+use the active substitution; integer/enum constant probes skip the `.size`
+property instead of diagnosing an uninstantiated type parameter. Receiver lookup
+prefers an exact impl target over a candidate requiring implicit dereference.
+
+Generic `Iterator` implementations use ordinary receiver-method inference and
+store their concrete callable in semantic side tables. HIR carries that callee
+on the loop; LLVM and C resolve the selected specialisation while evaluating
+the iterator storage once. The canonical Iterator trait is imported lazily even
+when application code does not name it directly.
+
 LSP diagnostics include optional `data.nerdRendered`: the complete ANSI CLI
 diagnostic, including source excerpts, primary annotations, notes and help.
 The standard message/range/relatedInformation remain unchanged. Rendering uses

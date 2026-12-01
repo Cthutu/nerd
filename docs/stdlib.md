@@ -51,6 +51,10 @@ library is organised into three layers:
   Mathematical constants, scalar functions, and small geometry helper types.
 - `std.memory`
   Low-level allocation wrappers.
+- `std.hash` and `std.map`
+  Non-cryptographic `Hash` implementations and zero-initialised generic hash
+  maps with borrowed keys, shallow values and allocation-free iteration. See
+  [hash maps](stdlib-map.md) for ownership and invalidation rules.
 - `std.network`
   Experimental IPv4 TCP/UDP sockets with explicit ownership, partial I/O,
   EOF/datagram semantics, bounded readiness polling, monotonic deadlines,
