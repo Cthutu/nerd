@@ -417,3 +417,4 @@ undo actions; a return carrying absence or an error runs the active ones.
 
 A loop body may start with a typed local declaration. Record literals within a
 parenthesised loop condition or its function arguments remain expressions.
+Loop headers inside pattern branches can refer to that branch's bindings.
