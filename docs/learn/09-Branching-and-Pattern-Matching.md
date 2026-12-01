@@ -624,3 +624,7 @@ A single-line guard can return a comparison directly, for example
 `on different => return left < right`. A following `on` on a new line starts
 its own statement; its arrow does not turn that returned comparison into a
 comparison-pattern branch. Comparison patterns can still have same-line guards.
+
+Branch-local names keep their scope inside nested loop bodies, including
+value-form `on` expressions and generic specialisations. A branch binding may
+shadow an outer name without changing the outer value.

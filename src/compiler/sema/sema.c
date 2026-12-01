@@ -9923,12 +9923,23 @@ internal bool sema_resolve_node_refs(const Lexer* lexer,
             for (u32 i = 0; i < on->branch_count; ++i) {
                 const AstOnBranch* branch =
                     &ast->on_branches[on->first_branch + i];
+                u32 branch_slot  = on->first_branch + i;
                 u32 branch_scope = scope_index;
                 if (on->propagate_failure ||
                     branch->binder_symbol_handle != U32_MAX ||
                     !(branch->flags & AOBF_Else)) {
-                    branch_scope =
-                        sema_add_scope(sema, owner_decl_index, scope_index);
+                    // Loop/body collection may revisit this expression. Binders
+                    // retain their original scope, so references must reuse it.
+                    branch_scope = sema->on_branch_scope_indices[branch_slot];
+                    if (branch_scope == sema_no_scope()) {
+                        branch_scope =
+                            sema_add_scope(sema, owner_decl_index, scope_index);
+                        sema->on_branch_scope_indices[branch_slot] =
+                            branch_scope;
+                    } else {
+                        sema->scopes[branch_scope].parent_scope_index =
+                            scope_index;
+                    }
                 }
                 if (on->propagate_failure && (branch->flags & AOBF_Else) &&
                     sema->node_local_indices[node_index] == sema_no_local()) {
@@ -9950,7 +9961,6 @@ internal bool sema_resolve_node_refs(const Lexer* lexer,
                         (u32)array_count(sema->locals) - 1;
                     sema->scopes[branch_scope].local_count++;
                 }
-                u32 branch_slot = on->first_branch + i;
                 if (branch->binder_symbol_handle != U32_MAX &&
                     sema->on_branch_local_indices[branch_slot] ==
                         sema_no_local()) {
@@ -14896,6 +14906,7 @@ typedef struct {
     Array(bool) node_const_known;
     Array(i64) node_const_values;
     Array(u32) on_branch_local_indices;
+    Array(u32) on_branch_scope_indices;
     Array(u32) pattern_local_indices;
     Array(u32) pattern_type_indices;
 } SemaNodeTablesSnapshot;
@@ -14905,6 +14916,8 @@ internal SemaNodeTablesSnapshot sema_snapshot_node_tables(const Sema* sema)
     return (SemaNodeTablesSnapshot){
         .on_branch_local_indices =
             sema_copy_u32_array(sema->on_branch_local_indices),
+        .on_branch_scope_indices =
+            sema_copy_u32_array(sema->on_branch_scope_indices),
         .pattern_local_indices =
             sema_copy_u32_array(sema->pattern_local_indices),
         .pattern_type_indices = sema_copy_u32_array(sema->pattern_type_indices),
@@ -14935,6 +14948,7 @@ internal SemaNodeTablesSnapshot sema_snapshot_node_tables(const Sema* sema)
 internal void sema_free_live_node_tables(Sema* sema)
 {
     array_free(sema->on_branch_local_indices);
+    array_free(sema->on_branch_scope_indices);
     array_free(sema->pattern_local_indices);
     array_free(sema->pattern_type_indices);
 
@@ -14979,6 +14993,7 @@ internal void sema_restore_node_tables(Sema*                   sema,
     sema->node_const_known        = snapshot->node_const_known;
     sema->node_const_values       = snapshot->node_const_values;
     sema->on_branch_local_indices = snapshot->on_branch_local_indices;
+    sema->on_branch_scope_indices = snapshot->on_branch_scope_indices;
     sema->pattern_local_indices   = snapshot->pattern_local_indices;
     sema->pattern_type_indices    = snapshot->pattern_type_indices;
     *snapshot                     = (SemaNodeTablesSnapshot){0};
@@ -16409,6 +16424,8 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
         (SemaGenericFnInstantiation){
             .on_branch_local_indices =
                 sema_copy_u32_array(sema->on_branch_local_indices),
+            .on_branch_scope_indices =
+                sema_copy_u32_array(sema->on_branch_scope_indices),
             .pattern_local_indices =
                 sema_copy_u32_array(sema->pattern_local_indices),
             .pattern_type_indices =
@@ -31884,6 +31901,7 @@ bool sema_analyse(const Lexer*           lexer,
     }
     for (u32 i = 0; i < array_count(ast->on_branches); ++i) {
         array_push(sema.on_branch_local_indices, sema_no_local());
+        array_push(sema.on_branch_scope_indices, sema_no_scope());
     }
     for (u32 i = 0; i < array_count(ast->patterns); ++i) {
         array_push(sema.pattern_local_indices, sema_no_local());
@@ -32087,6 +32105,7 @@ void sema_done(Sema* sema)
     for (u32 i = 0; i < array_count(sema->generic_fn_instantiations); ++i) {
         SemaGenericFnInstantiation* inst = &sema->generic_fn_instantiations[i];
         array_free(inst->on_branch_local_indices);
+        array_free(inst->on_branch_scope_indices);
         array_free(inst->pattern_local_indices);
         array_free(inst->pattern_type_indices);
         array_free(inst->node_decl_indices);
@@ -32137,6 +32156,7 @@ void sema_done(Sema* sema)
     array_free(sema->node_method_call_explicit_traits);
     array_free(sema->node_implicit_array_type_indices);
     array_free(sema->on_branch_local_indices);
+    array_free(sema->on_branch_scope_indices);
     array_free(sema->pattern_local_indices);
     array_free(sema->pattern_type_indices);
     array_free(sema->node_is_type_expr);

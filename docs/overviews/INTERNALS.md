@@ -2076,3 +2076,11 @@ once. Regression fixtures cover these contracts in both parsers and backends.
 LLVM assertions use required-value lowering for their condition and explicit
 message. A discarded enclosing loop must not suppress nested conditional values;
 operands are evaluated once and the caller's discard context is restored.
+
+### Stable branch scopes during reference resolution
+
+Repeated loop/body collection reuses each `on` branch's scope and reparents it
+when necessary. Creating a fresh empty branch scope while retaining its binder
+indices would resolve shadowing references to outer locals and report the real
+binder as unused. Branch scope indices live beside binder indices in semantic
+side tables, including generic snapshots/instantiations and their cleanup.

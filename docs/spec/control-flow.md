@@ -130,3 +130,7 @@ Comparison-pattern lookahead in both parsers stops before the next statement's
 comparison pattern with an `on` guard remains a branch head.
 Guarded returns may inject an error directly, for example
 `on failed => return "reason"!`; the error expression executes only in that branch.
+
+Branch-local bindings retain their lexical scope when nested loop bodies are
+revisited during analysis. Shadowing refers to the branch binding, including
+value-form `on` bodies and generic specialisations.

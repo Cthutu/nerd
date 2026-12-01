@@ -206,6 +206,7 @@ typedef struct {
     Array(bool) node_method_call_receiver_derefs;
     Array(bool) node_method_call_explicit_traits;
     Array(u32) on_branch_local_indices;
+    Array(u32) on_branch_scope_indices;
     Array(u32) pattern_local_indices;
     Array(u32) pattern_type_indices;
 } SemaGenericFnInstantiation;
@@ -302,6 +303,7 @@ typedef struct {
     Array(bool) node_method_call_explicit_traits;
     Array(u32) node_implicit_array_type_indices;
     Array(u32) on_branch_local_indices;
+    Array(u32) on_branch_scope_indices;
     Array(u32) pattern_local_indices;
     Array(u32) pattern_type_indices;
     Array(bool) node_is_type_expr;
