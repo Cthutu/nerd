@@ -63,12 +63,14 @@ stay ignored rather than becoming repository content.
 - Update affected documentation in the same change. For language changes, keep
   the learning guide under [docs/learn](docs/learn/README.md) and the
   implementation-derived specs under [docs/spec](docs/spec/README.md) aligned.
-- Prefer `just test` as the full gate; use focussed
-  `python3 build/test.py --filter ...` runs while iterating.
+- Run the full Nerd test gate (`just test`) once per day, before the first
+  development work. Do not repeat it for each task. Use focussed regression
+  checks during iteration where needed to validate a changed behaviour.
 - Do not commit unrelated local changes.
 - Before committing a completed task, always run the final workflow in this
   order:
-  1. `just test`; if it fails, fix the failure and run it again.
+  1. Check the daily full-gate result; run `just test` only if today's gate
+     has not been run. Resolve relevant failures with focussed checks.
   2. `just format`; if it changes files or fails, review/fix as needed.
   3. `just install`; if it fails, fix the failure and run it again.
   4. Commit the work, keeping commits small and describing the task slice in the

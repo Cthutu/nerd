@@ -1,5 +1,9 @@
 # Internals
 
+Dynamic-array push evaluates its item with the required-value emitter. A discarded
+method call must still retain values from nested `on` and block arguments.
+`dynamic-on-push.t` covers both branches and side-effecting block values.
+
 CST assignment targets include slices, matching executable slice-copy assignment
 syntax. Rejecting `CK_Slice` caused otherwise valid modules to use token-format
 fallback, losing structured alignment and wrapping. `slice-assignment.f` covers

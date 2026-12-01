@@ -17773,8 +17773,8 @@ internal LlvmValue llvm_emit_dynamic_array_push(LlvmFunctionContext* ctx,
         return (LlvmValue){0};
     }
 
-    const HirCallArg* arg  = &ctx->hir->call_args[call->first_arg];
-    LlvmValue         item = llvm_emit_expr(ctx, function, arg->expr_index);
+    const HirCallArg* arg = &ctx->hir->call_args[call->first_arg];
+    LlvmValue item = llvm_emit_required_expr(ctx, function, arg->expr_index);
     if (!item.ok) {
         return (LlvmValue){0};
     }
