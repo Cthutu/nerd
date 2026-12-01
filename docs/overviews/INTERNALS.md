@@ -1,5 +1,11 @@
 # Internals
 
+LSP diagnostics include optional `data.nerdRendered`: the complete ANSI CLI
+diagnostic, including source excerpts, primary annotations, notes and help.
+The standard message/range/relatedInformation remain unchanged. Rendering uses
+a thread-local private sink and a separate arena so it cannot leak unframed
+output or interleave temporary allocations into the captured text.
+
 Dynamic-array push evaluates its item with the required-value emitter. A discarded
 method call must still retain values from nested `on` and block arguments.
 `dynamic-on-push.t` covers both branches and side-effecting block values.

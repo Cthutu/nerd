@@ -893,7 +893,19 @@ def test_lsp_case(path: pathlib.Path, source: str, requests_text: str,
     )
     if proc.returncode != 0:
         return [Failure(path, f"LSP failed with exit {proc.returncode}\n{proc.stderr.decode(errors='replace')}")]
-    actual = json.dumps(lsp_read_frames(proc.stdout), indent=4) + "\n"
+    frames = lsp_read_frames(proc.stdout)
+    # The optional CLI rendering depends on terminal width and URI spelling.
+    # test_lsp_rendered_diagnostics.py compares that payload against real CLI
+    # output; these snapshots continue to check the standard structured fields.
+    for message in frames:
+        if message.get("method") == "textDocument/publishDiagnostics":
+            for diagnostic in message["params"]["diagnostics"]:
+                data = diagnostic.get("data", {})
+                if "nerdRendered" in data:
+                    assert isinstance(data.pop("nerdRendered"), str)
+                    if not data:
+                        diagnostic.pop("data")
+    actual = json.dumps(frames, indent=4) + "\n"
     expected_text = normalize_repo_uris(expected_text).replace("/_bin/mods/", "/mods/")
     try:
         if json.loads(expected_text) == json.loads(actual):

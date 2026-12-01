@@ -17,6 +17,37 @@
 
 //------------------------------------------------------------------------------
 
+// A private, thread-local sink lets LSP reuse the exact CLI renderer without
+// writing unframed text to the protocol stream. Its arena must be separate from
+// temp_arena because rendering also allocates temporary formatted strings.
+static thread_local StringBuilder* g_error_render_sink;
+
+internal void error_output(cstr format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    if (g_error_render_sink) {
+        sb_formatv(g_error_render_sink, format, args);
+    } else {
+        eprv(format, args);
+    }
+    va_end(args);
+}
+
+internal void error_output_line(cstr format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    if (g_error_render_sink) {
+        sb_formatv(g_error_render_sink, format, args);
+        sb_append_char(g_error_render_sink, '\n');
+    } else {
+        eprv(format, args);
+        epr("\n");
+    }
+    va_end(args);
+}
+
 internal void error_info_done(ErrorInfo* error_info)
 {
     array_free(error_info->references);
@@ -187,15 +218,15 @@ error_print_wrapped(string prefix, string styled_prefix, string text)
 
         if (cursor >= text.count) {
             if (first_line) {
-                epr(STRINGP "\n", STRINGV(styled_prefix));
+                error_output(STRINGP "\n", STRINGV(styled_prefix));
             }
             return;
         }
 
         if (!first_line) {
-            epr("%*s", (int)prefix_width, "");
+            error_output("%*s", (int)prefix_width, "");
         } else {
-            epr(STRINGP, STRINGV(styled_prefix));
+            error_output(STRINGP, STRINGV(styled_prefix));
         }
 
         usize line_start    = cursor;
@@ -242,9 +273,9 @@ error_print_wrapped(string prefix, string styled_prefix, string text)
             last_word_end = MIN(line_start + line_width, text.count);
         }
 
-        epr(STRINGP "\n",
-            STRINGV(string_from(text.data + line_start,
-                                last_word_end - line_start)));
+        error_output(STRINGP "\n",
+                     STRINGV(string_from(text.data + line_start,
+                                         last_word_end - line_start)));
 
         cursor = last_word_end;
         if (cursor < text.count && text.data[cursor] == '\n') {
@@ -256,23 +287,25 @@ error_print_wrapped(string prefix, string styled_prefix, string text)
 
 internal void error_print_gutter_blank(usize gutter_width)
 {
-    epr("%*s %s|%s\n", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
+    error_output(
+        "%*s %s|%s\n", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
 }
 
 internal void error_print_gutter_divider(usize gutter_width)
 {
-    epr("%*s %s|%s\n", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
+    error_output(
+        "%*s %s|%s\n", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
 }
 
 internal void
 error_print_source_line(usize gutter_width, u32 line_number, string source_line)
 {
-    epr("%*u %s|%s " STRINGP "\n",
-        (int)gutter_width,
-        line_number,
-        ANSI_BOLD_CYAN,
-        ANSI_RESET,
-        STRINGV(source_line));
+    error_output("%*u %s|%s " STRINGP "\n",
+                 (int)gutter_width,
+                 line_number,
+                 ANSI_BOLD_CYAN,
+                 ANSI_RESET,
+                 STRINGV(source_line));
 }
 
 internal bool error_reference_touches_line(const ErrorRef* ref,
@@ -427,22 +460,23 @@ internal void error_print_reference_line(const ErrorInfo* error_info,
     char marker_char   = ref->ref_kind == ERROR_REF_PRIMARY ? '^' : '~';
     cstr marker_colour = error_reference_colour(error_info, ref);
 
-    epr("%*s %s|%s ", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
+    error_output(
+        "%*s %s|%s ", (int)gutter_width, "", ANSI_BOLD_CYAN, ANSI_RESET);
     for (usize i = 0; i < marker_start; i++) {
-        epr("%c", ' ');
+        error_output("%c", ' ');
     }
 
-    epr("%s", marker_colour);
+    error_output("%s", marker_colour);
     for (usize i = marker_start; i < marker_end; i++) {
-        epr("%c", marker_char);
+        error_output("%c", marker_char);
     }
 
     if (ref->message.count > 0) {
-        epr(" " STRINGP, STRINGV(ref->message));
+        error_output(" " STRINGP, STRINGV(ref->message));
     } else {
-        epr("%s", ANSI_RESET);
+        error_output("%s", ANSI_RESET);
     }
-    epr("%s\n", ANSI_RESET);
+    error_output("%s\n", ANSI_RESET);
 }
 
 internal bool error_line_is_near_reference(const ErrorInfo* error_info,
@@ -599,17 +633,17 @@ internal void error_normal_render(const ErrorInfo* error_info)
             error_info->source, error_info->span.start, &line, &column);
 
         if (got_line_and_column) {
-            eprn(" --> " STRINGP ":%u:%u",
-                 STRINGV(error_info->source.source_path.count > 0
-                             ? error_info->source.source_path
-                             : s("<input>")),
-                 line + 1,
-                 column + 1);
+            error_output_line(" --> " STRINGP ":%u:%u",
+                              STRINGV(error_info->source.source_path.count > 0
+                                          ? error_info->source.source_path
+                                          : s("<input>")),
+                              line + 1,
+                              column + 1);
         } else {
-            eprn(" --> " STRINGP ":<unknown-position>",
-                 STRINGV(error_info->source.source_path.count > 0
-                             ? error_info->source.source_path
-                             : s("<input>")));
+            error_output_line(" --> " STRINGP ":<unknown-position>",
+                              STRINGV(error_info->source.source_path.count > 0
+                                          ? error_info->source.source_path
+                                          : s("<input>")));
         }
 
         //
@@ -626,13 +660,13 @@ internal void error_normal_render(const ErrorInfo* error_info)
         const ErrorDefinition* def  = &error_info->definitions[i];
         u32                    line = 0, column = 0;
         lex_offset_to_line_col(def->source, def->span.start, &line, &column);
-        eprn("%snote:%s " STRINGP " (" STRINGP ":%u:%u)",
-             ANSI_BOLD_CYAN,
-             ANSI_RESET,
-             STRINGV(def->message),
-             STRINGV(def->source.source_path),
-             line + 1,
-             column + 1);
+        error_output_line("%snote:%s " STRINGP " (" STRINGP ":%u:%u)",
+                          ANSI_BOLD_CYAN,
+                          ANSI_RESET,
+                          STRINGV(def->message),
+                          STRINGV(def->source.source_path),
+                          line + 1,
+                          column + 1);
     }
 
     for (usize i = 0; i < array_count(error_info->notes); i++) {
@@ -747,7 +781,7 @@ internal void error_test_render(const ErrorInfo* error_info)
         json_stringify(&temp_arena, root, .pretty = true, .indent = 4);
     error_system_store_last_rendered(rendered);
     if (error_system_should_emit_output()) {
-        eprn(STRINGP, STRINGV(rendered));
+        error_output_line(STRINGP, STRINGV(rendered));
     }
     json_done(root);
 }
@@ -807,6 +841,20 @@ internal void error_diagnostics_render(const ErrorInfo* error_info)
     json_object_set_cstr(diagnostic, &temp_arena, "source", "nerd");
     json_object_set_string(
         diagnostic, &temp_arena, "message", error_info->error_message);
+
+    Arena capture_arena = {0};
+    arena_init(&capture_arena);
+    StringBuilder capture = {0};
+    sb_init(&capture, &capture_arena);
+    StringBuilder* previous_sink = g_error_render_sink;
+    g_error_render_sink          = &capture;
+    error_normal_render(error_info);
+    g_error_render_sink = previous_sink;
+    JsonValue* data     = json_new_object(&temp_arena);
+    json_object_set_string(
+        data, &temp_arena, "nerdRendered", sb_to_string(&capture));
+    json_object_set_object(diagnostic, "data", data);
+    arena_done(&capture_arena);
 
     JsonValue* related = json_new_array(&temp_arena);
     for (usize i = 0; i < array_count(error_info->references); i++) {
@@ -897,7 +945,7 @@ internal void error_diagnostics_render(const ErrorInfo* error_info)
         json_stringify(&temp_arena, diagnostics, .pretty = false, .indent = 2);
     error_system_store_last_rendered(rendered);
     if (error_system_should_emit_output()) {
-        eprn(STRINGP, STRINGV(rendered));
+        error_output_line(STRINGP, STRINGV(rendered));
     }
     json_done(diagnostics);
 }

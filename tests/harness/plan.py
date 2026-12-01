@@ -79,7 +79,7 @@ def make_plan(root=ROOT, profile='all', *, network=False, nexus=False,
             ('expression_depth', 'compiler'), ('jobs', 'scheduling'),
             ('front_threads', 'threads'), ('toolchain', 'toolchain'),
             ('install', 'installation'), ('format_workflow', 'format'),
-            ('cgen', 'cgen'), ('build_settings', 'configuration'),
+            ('lsp_rendered_diagnostics', 'lsp'), ('cgen', 'cgen'), ('build_settings', 'configuration'),
             ('windows_stdio', 'stdio'),
             ('lsp_unicode_sync', 'lsp'),
         ]:
