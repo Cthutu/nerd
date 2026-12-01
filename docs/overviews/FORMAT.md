@@ -133,3 +133,7 @@ Inline `on` return branches retain comparison expressions when followed by
 another statement-form `on`. CST comparison-pattern lookahead stops at that
 statement boundary, so collapsing a single-return block remains safe and
 idempotent rather than moving the comparison outside its return branch.
+Source-test names remain a single string token in both structured and fallback
+formatting. String layout preserves a missing final newline, empty literals at
+wrap boundaries and UTF-8 character boundaries. Extraction binders are retained
+when formatting return guards, and slice assignments use the structured CST path.

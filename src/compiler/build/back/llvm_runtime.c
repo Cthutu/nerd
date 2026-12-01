@@ -320,16 +320,29 @@ back_end_llvm_runtime_console_epilogue(Arena*                   arena,
     if (main_info.takes_args) {
         sb_append_cstr(&sb, "{ ptr, i64 }");
     }
-    sb_append_cstr(&sb,
-                   ")\n"
-                   "\n"
-                   "define i32 @main(i32 %argc, ptr %argv) {\n"
-                   "entry:\n"
-                   "  %argc64 = sext i32 %argc to i64\n"
-                   "  call void @init()\n");
+    sb_append_cstr(
+        &sb,
+        ")\n"
+        "\n"
+#if OS_WINDOWS
+        "declare ptr @nrt_windows_utf8_argv(i32, ptr)\n"
+        "declare void @nrt_windows_free_argv(i32, ptr)\n"
+        "define i32 @wmain(i32 %argc, ptr %wide_argv) {\n"
+        "entry:\n"
+        "  %argv = call ptr @nrt_windows_utf8_argv(i32 %argc, ptr %wide_argv)\n"
+#else
+        "define i32 @main(i32 %argc, ptr %argv) {\n"
+        "entry:\n"
+#endif
+        "  %argc64 = sext i32 %argc to i64\n"
+        "  call void @init()\n");
     back_end_append_core_lifecycle_call(&sb, core_lifecycle, true);
     back_end_append_main_call(&sb, main_info);
     back_end_append_core_lifecycle_call(&sb, core_lifecycle, false);
+#if OS_WINDOWS
+    sb_append_cstr(
+        &sb, "  call void @nrt_windows_free_argv(i32 %argc, ptr %argv)\n");
+#endif
     if (main_info.returns_void) {
         sb_append_cstr(&sb, "  ret i32 0\n}\n");
     } else {

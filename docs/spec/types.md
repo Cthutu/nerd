@@ -476,3 +476,6 @@ as `[]T` or through `.data`; as with other raw pointers and slices, borrowed
 views must not outlive the owning scope. Nerd does
 not track the lifetimes of such views. The runtime array's internal pointer/count
 representation is not an inline C array; use `.data` at FFI boundaries.
+
+`Type.size` returns the type storage size even when a record declares a field
+named `size`; `value.size` still reads that record field.

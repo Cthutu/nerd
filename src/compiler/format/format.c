@@ -3897,6 +3897,13 @@ internal u32 format_node_end_token_index(const Cst*   cst,
             return format_node_end_token_index(
                 cst, lexer, impl->body_node_index);
         }
+    case CK_TopOn:
+        {
+            const CstTopOnInfo* top_on = &cst->top_ons[node->a];
+            return top_on->is_assert ? node->token_index + 2
+                                     : format_node_end_token_index(
+                                           cst, lexer, top_on->body_node_index);
+        }
     case CK_Test:
         return format_node_end_token_index(cst, lexer, node->b);
     case CK_Block:
@@ -8793,7 +8800,8 @@ internal void format_emit_block_statement(StringBuilder* sb,
                                           u32            indent_level)
 {
     const CstNode* stmt = &cst->nodes[node_index];
-    if (stmt->kind != CK_TopOn && stmt->kind != CK_Test) {
+    if (stmt->kind != CK_TopOn && stmt->kind != CK_Test &&
+        stmt->kind != CK_Impl) {
         format_emit_indent(sb, indent_level);
     }
 

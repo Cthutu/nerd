@@ -3175,12 +3175,15 @@ internal bool ast_parse_led_impl(AstParseState* state,
 internal bool
 ast_parse_led(AstParseState* state, AstToken op, u32 left_node, u32* out_node)
 {
-    bool boundary = state->stop_before_on_branch_head;
+    bool boundary     = state->stop_before_on_branch_head;
+    bool for_boundary = state->stop_before_for_body;
     if (op.kind == TK_LParen || op.kind == TK_LBracket) {
         state->stop_before_on_branch_head = false;
+        state->stop_before_for_body       = false;
     }
     bool parsed = ast_parse_led_impl(state, op, left_node, out_node);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     return parsed;
 }
 
@@ -3209,13 +3212,16 @@ bool ast_parse_expr_bp(AstParseState* state, u8 min_bp, u32* out_node)
 {
     u32 left_node;
 
-    bool boundary = state->stop_before_on_branch_head;
+    bool boundary     = state->stop_before_on_branch_head;
+    bool for_boundary = state->stop_before_for_body;
     if (state->token.kind == TK_LParen || state->token.kind == TK_LBracket ||
         state->token.kind == TK_LBrace || state->token.kind == TK_Dollar) {
         state->stop_before_on_branch_head = false;
+        state->stop_before_for_body       = false;
     }
     bool parsed = ast_parse_nud(state, state->token, &left_node);
     state->stop_before_on_branch_head = boundary;
+    state->stop_before_for_body       = for_boundary;
     if (!parsed) {
         return false;
     }

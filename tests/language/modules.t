@@ -341,9 +341,6 @@ bind prn_empty = import.4
 bind main = fn.0
 func fn.0() -> void {
   expr void call bind.3(prn_text)(string "top")
-  expr module <unsupported>
-  let p: module = module <unsupported>
-  expr void <unsupported>
   expr void call bind.3(prn_text)(string "local")
   expr void call bind.0(pr)(string "same")
   expr void call bind.3(prn_text)(string " line")
@@ -819,6 +816,59 @@ main :: fn () -> i32 {
     }
     assert second.id == 0
 
+    return 0
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: reexported-default-arguments ===
+use test.reexport_defaults.proxy
+main :: fn () -> i32 {
+    assert absent()
+    assert add(3) == 5
+    assert add(3, y = 4) == 7
+    counter: Counter
+    counter.increment()
+    counter.increment(amount = 2)
+    assert counter.value == 3
+    return 0
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: scoped-import-runtime ===
+main :: fn () -> i32 {
+    value: ?i32 = 3
+    on value => [number] {
+        use test.reexport_defaults.source
+        assert add(number) == 5
+    }
+    return 0
+}
+¬
+0
+¬
+
+¬
+
+¬
+
+=== case: type-size-with-size-field ===
+Record :: plex #c { size u32 value u32 }
+main :: fn () -> i32 {
+    record := Record { size: 42 value: 7 }
+    assert Record.size == 8
+    assert record.size == 42
     return 0
 }
 ¬

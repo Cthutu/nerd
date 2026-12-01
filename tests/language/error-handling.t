@@ -828,3 +828,25 @@ main :: fn () -> i32 {
 ¬
 
 ¬
+
+=== case: guarded-error-injection ===
+Gate :: plex { fail bool }
+impl Gate {
+    run :: fn (self: ^Self) -> void\string {
+        on self.fail => return "blocked"!
+    }
+}
+main :: fn () -> i32 {
+    gate: Gate
+    on gate.run() { _ok => {} _error! => return 1 }
+    gate.fail = yes
+    on gate.run() { _ok => return 2 error! => { assert error == "blocked" } }
+    return 0
+}
+¬
+0
+¬
+
+¬
+
+¬

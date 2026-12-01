@@ -2018,3 +2018,28 @@ interned symbol handle. Ordinary array-field indexing remains a value operation.
 LSP positions use the lexer’s explicit UTF-16 conversion helpers, separate from
 compiler byte-coordinate helpers. Diagnostics in LSP format share this conversion;
 normal JSON/text compiler diagnostics retain their existing source coordinates.
+
+## Editor compiler integration
+
+Loop bodies may begin with typed declarations without being parsed as record
+literals. Nested record literals inside a loop condition retain their expression
+context, and loop references wait for enclosing pattern scopes to be available.
+Comparison-pattern lookahead stops at a following statement-form `on`.
+
+Scoped imports are compile-time module bindings. Re-exported function defaults
+and methods resolve in their original module; public implementation methods stay
+exported. Record fields named `size` remain distinct from the type-size property.
+Dynamic-array pointer receivers are explicitly dereferenced before lowering.
+
+Optional/result constructors recursively wrap payloads, including record fields
+and enum payloads. Recursive calls preserve caller bindings, generic inference
+retains local indices across table growth, and numeric operands carry their
+expected context. Slice-return locals wait for pattern inference. Indexed
+compound assignments keep value indexing separate from box-type syntax.
+
+Platform-scope formatting retains implementation blocks and emits each comment
+once. Regression fixtures cover these contracts in both parsers and backends.
+
+LLVM assertions use required-value lowering for their condition and explicit
+message. A discarded enclosing loop must not suppress nested conditional values;
+operands are evaluated once and the caller's discard context is restored.

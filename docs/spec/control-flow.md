@@ -25,6 +25,8 @@ for-form      ::= /* empty */
 
 Every loop starts with `for`. Supported loop forms are infinite loops, condition
 loops, `for-in` loops, and C-style loops. `for-in` binders are identifiers.
+A condition-loop header stops at the body brace, including when the body starts
+with a typed variable declaration.
 
 Built-in collection iteration over arrays, slices, strings, and dynamic arrays
 always binds pointer items; there is no separate pointer-binder spelling. Range
@@ -123,3 +125,5 @@ Consecutive statement-form `on` branches can return comparison values directly.
 Comparison-pattern lookahead in both parsers stops before the next statement's
 `on` on a following line; its arrow belongs to that statement. A same-line
 comparison pattern with an `on` guard remains a branch head.
+Guarded returns may inject an error directly, for example
+`on failed => return "reason"!`; the error expression executes only in that branch.

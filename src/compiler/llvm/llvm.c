@@ -12763,10 +12763,11 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                 expr->symbol_handle != U32_MAX &&
                 string_eq_cstr(lex_symbol(ctx->lexer, expr->symbol_handle),
                                "size") &&
-                !llvm_record_type_has_field(
-                    ctx->sema,
-                    ctx->hir->exprs[expr->operand_expr_index].type_index,
-                    expr->symbol_handle)) {
+                (expr->field_is_type_size ||
+                 !llvm_record_type_has_field(
+                     ctx->sema,
+                     ctx->hir->exprs[expr->operand_expr_index].type_index,
+                     expr->symbol_handle))) {
                 u32 source_type =
                     ctx->hir->exprs[expr->operand_expr_index].type_index;
                 source_type = sema_materialise_type(ctx->sema, source_type);
@@ -15626,10 +15627,21 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                                                     import,
                                                     &callee_hir,
                                                     &callee_function_index)) {
-                        const ModuleInfo* module =
-                            &ctx->sema->program->modules[import->module_index];
-                        callee_lexer = &module->front_end.lexer;
-                        callee_sema  = &module->front_end.sema;
+                        // Re-exports may resolve to a different module than
+                        // the immediate import. Default types and expressions
+                        // must use the resolved function's semantic context.
+                        for (u32 module_index = 0;
+                             module_index <
+                             array_count(ctx->sema->program->modules);
+                             ++module_index) {
+                            const ModuleInfo* module =
+                                &ctx->sema->program->modules[module_index];
+                            if (&module->front_end.hir == callee_hir) {
+                                callee_lexer = &module->front_end.lexer;
+                                callee_sema  = &module->front_end.sema;
+                                break;
+                            }
+                        }
                         callee_function =
                             &callee_hir->functions[callee_function_index];
                     }

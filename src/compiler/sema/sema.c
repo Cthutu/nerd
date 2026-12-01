@@ -3869,23 +3869,29 @@ internal bool sema_imported_decl_source(Sema*           sema,
                                         Sema**          out_sema,
                                         u32*            out_decl_index)
 {
-    if (decl->import_module_index == sema_no_decl() ||
-        decl->import_decl_index == sema_no_decl() || sema->program == NULL ||
-        decl->import_module_index >= array_count(sema->program->modules)) {
-        return false;
+    bool imported = false;
+    for (u32 depth = 0; depth < 256; ++depth) {
+        if (decl->import_module_index == sema_no_decl() ||
+            decl->import_decl_index == sema_no_decl() ||
+            sema->program == NULL ||
+            decl->import_module_index >= array_count(sema->program->modules)) {
+            return imported;
+        }
+        ProgramInfo* program = (ProgramInfo*)sema->program;
+        ModuleInfo*  module  = &program->modules[decl->import_module_index];
+        if (decl->import_decl_index >=
+            array_count(module->front_end.sema.decls)) {
+            return false;
+        }
+        *out_lexer      = &module->front_end.lexer;
+        *out_ast        = &module->front_end.ast;
+        *out_sema       = &module->front_end.sema;
+        *out_decl_index = decl->import_decl_index;
+        imported        = true;
+        sema            = *out_sema;
+        decl            = &sema->decls[*out_decl_index];
     }
-
-    ProgramInfo* program = (ProgramInfo*)sema->program;
-    ModuleInfo*  module  = &program->modules[decl->import_module_index];
-    if (decl->import_decl_index >= array_count(module->front_end.sema.decls)) {
-        return false;
-    }
-
-    *out_lexer      = &module->front_end.lexer;
-    *out_ast        = &module->front_end.ast;
-    *out_sema       = &module->front_end.sema;
-    *out_decl_index = decl->import_decl_index;
-    return true;
+    return false;
 }
 
 internal bool

@@ -1,0 +1,7 @@
+pub add :: fn (x: i32, y: i32 = 2) -> i32 { return x + y }
+pub Counter :: plex { value i32 }
+pub impl Counter {
+    increment :: fn (self: ^Self, amount: i32 = 1) { self.value += amount }
+}
+
+pub absent :: fn (value: ?string = nil) -> bool { return value == nil }

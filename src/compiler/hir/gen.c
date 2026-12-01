@@ -792,6 +792,7 @@ internal bool hir_ast_kind_is_expression_child(AstKind kind)
     case AK_RangeExclusive:
     case AK_RangeInclusive:
     case AK_Propagate:
+    case AK_ErrorInject:
     case AK_ExprBlock:
     case AK_On:
     case AK_FnDef:
@@ -2161,6 +2162,23 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
             u32 local_index = hir_node_local(sema, node_index);
             u32 decl_index  = hir_node_decl(sema, node_index);
             u32 type_index  = hir_node_type(sema, node_index);
+            // Scoped imports denote module bindings, not runtime stack locals.
+            if (local_index < array_count(sema->locals)) {
+                const SemaLocal* local = &sema->locals[local_index];
+                if (local->decl_node_index < array_count(ast->nodes) &&
+                    ast->nodes[local->decl_node_index].kind == AK_Use) {
+                    for (u32 d = 0; d < array_count(sema->decls); ++d) {
+                        if (sema->decls[d].symbol_handle ==
+                                local->symbol_handle &&
+                            sema->decls[d].import_module_index !=
+                                sema_no_decl()) {
+                            decl_index  = d;
+                            local_index = sema_no_local();
+                            break;
+                        }
+                    }
+                }
+            }
             if (type_index == sema_no_type()) {
                 type_index = hir_local_type(sema, local_index);
             }
@@ -2842,6 +2860,10 @@ internal u32 hir_lower_expr_impl(Hir*         hir,
                     .symbol_handle      = node->b,
                     .local_index        = sema_no_local(),
                     .operand_expr_index = receiver,
+                    .field_is_type_size =
+                        node->a < array_count(sema->node_is_type_expr) &&
+                        sema->node_is_type_expr[node->a] &&
+                        string_eq(lex_symbol(lexer, node->b), s("size")),
                 });
         }
     case AK_Plex:
@@ -3750,6 +3772,12 @@ internal u32 hir_lower_stmt(Hir*         hir,
 
     if (ast_has_flag(&ast->nodes[node_index], ANF_ImplicitPropagation) &&
         hir_node_type(sema, node_index) == sema_no_type()) {
+        return hir_no_index();
+    }
+    u32 statement_type = hir_node_type(sema, node_index);
+    if (ast->nodes[node_index].kind == AK_Use ||
+        (statement_type < array_count(sema->types) &&
+         sema->types[statement_type].kind == STK_Module)) {
         return hir_no_index();
     }
     const AstNode* node             = &ast->nodes[node_index];

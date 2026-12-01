@@ -414,3 +414,7 @@ For a string, `.size` measures the string value's representation, not the
 number of text bytes. `"hello".count` is `5`, while `"hello".size` equals
 `string.size`, regardless of the text's length. The same distinction between
 a value's own size and the data it refers to matters for collections later.
+
+Assertion conditions and explicit messages may use value-producing `on`
+expressions inside loops. Each operand is evaluated once even when the enclosing
+loop's result is discarded.
