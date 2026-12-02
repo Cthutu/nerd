@@ -6,23 +6,20 @@ use std.time
 -- Raw injection writes are small, and retry against a bounded deadline.
 send_raw :: fn (socket: ^Socket, bytes: []u8) -> void\NexusError {
     offset : usize = 0
-    limit := now().add(from_secs(2))
+    limit          := now().add(from_secs(2))
+
     for offset < bytes.count {
-        on socket.send(bytes[offset ..]) {
+        on socket.send(bytes[offset..]) {
             count => {
                 assert count != 0
                 offset += count
             }
-            NetworkError.WouldBlock {
-                code
-            }! => {
+
+            NetworkError.WouldBlock { code }! => {
                 _ := code
             }
-            error! => {
-                return NexusError.Network {
-                    error
-                }!
-            }
+
+            error! => return NexusError.Network { error }!
         }
         on now() >= limit => return NexusError.Invalid!
     }
@@ -152,7 +149,9 @@ buffer_contracts :: fn () -> void\NexusError {
     assert message.storage.data == nil && message.length == 0
 }
 
-stream_contracts :: fn (client: ^Socket, server: ^Socket, scenario: i32) -> void\NexusError {
+stream_contracts :: fn (client   : ^Socket,
+                        server   : ^Socket,
+                        scenario : i32) -> void\NexusError {
     stream := TcpStream.new(server)?
     defer stream.done()
     output : Message
@@ -191,7 +190,9 @@ stream_contracts :: fn (client: ^Socket, server: ^Socket, scenario: i32) -> void
         sender.queue(^output)?
         on sender.queue(^output) {
             NexusError.Invalid! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
@@ -205,37 +206,38 @@ stream_contracts :: fn (client: ^Socket, server: ^Socket, scenario: i32) -> void
         assert stream.receive(^output, deadline = deadline)?
         assert output.payload().count == 0
         on client.shutdown_send() {
-            error! => {
-                return NexusError.Network {
-                    error
-                }!
-            } else => {
+            error! => return NexusError.Network { error }!
+
+            else => {
             }
         }
         on stream.receive(^output, deadline = deadline) {
             NexusError.Closed! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
     }
-    on scenario == 1 || scenario == 2 => {
+    on scenario == 1 ||
+        scenario == 2 => {
         on scenario == 1 => {
             send_raw(client, [0, 0])?
         } else {
             send_raw(client, [0, 0, 0, 2, 120])?
         }
         on client.shutdown_send() {
-            error! => {
-                return NexusError.Network {
-                    error
-                }!
-            } else => {
+            error! => return NexusError.Network { error }!
+
+            else => {
             }
         }
         on stream.receive(^output, deadline = deadline) {
             NexusError.Truncated! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
@@ -245,14 +247,18 @@ stream_contracts :: fn (client: ^Socket, server: ^Socket, scenario: i32) -> void
         send_raw(client, [0, 16, 0, 1])?  -- One byte over the 1 MiB limit.
         on stream.receive(^output, deadline = deadline) {
             NexusError.TooLarge! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
         assert stream.incoming.storage.count == 0
         on stream.try_receive(^output) {
             NexusError.Invalid! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
@@ -303,16 +309,17 @@ network_contracts :: fn () -> void\NetworkError {
         defer _ := server.close()
         on TcpStream.new(^server) {
             NexusError.Invalid! => {
-            } else => {
+            }
+
+            else => {
                 assert no
             }
         }
         client.nonblocking(yes)?
         server.nonblocking(yes)?
         on stream_contracts(^client, ^server, scenario.as(i32)) {
-            _! => {
-                return NetworkError.Invalid!
-            }
+            _! => return NetworkError.Invalid!
+
             else => {
             }
         }
@@ -321,15 +328,15 @@ network_contracts :: fn () -> void\NetworkError {
 
 main :: fn () -> i32 {
     on buffer_contracts() {
-        _! => {
-            return 1
-        } else => {
+        _! => return 1
+
+        else => {
         }
     }
     on network_contracts() {
-        _! => {
-            return 2
-        } else => {
+        _! => return 2
+
+        else => {
         }
     }
     prn("Nexus buffer and framing contracts passed")
