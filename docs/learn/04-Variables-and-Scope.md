@@ -95,6 +95,14 @@ Inference happens while compiling. A variable does not change type as the
 program runs. Once its type is determined, assigning an incompatible concrete
 type is an error; use `.as(Type)` when you intend a numeric conversion.
 
+An integer-initialised accumulator can take its type from a concrete loop
+operand in a compound assignment. For example, `value := 1` followed by
+`value *= entry.0` infers `u32` when an iterator yields a tuple whose first
+element is `u32`. Dereferenced native array-loop items supply context too.
+This is a compile-time choice for the whole variable, not a runtime type
+change. Explicit annotations remain authoritative, and the initializer must
+fit the inferred type.
+
 ## Assignment and compound assignment
 
 Use `=` to update an existing variable. Use `:=` to declare a new one. The

@@ -46,6 +46,14 @@ arithmetic nodes, before choosing storage widths. For example, in
 `65536 * 65536 + offset` with `offset: u64`, the product is computed as `u64`.
 These rules do not allow implicit conversion between concrete numeric types.
 
+An integer-initialised accumulator can take its type from a concrete loop
+operand in a compound assignment. For example, `value := 1` followed by
+`value *= entry.0` infers `u32` when an iterator yields a tuple whose first
+element is `u32`. Dereferenced native array-loop items supply context too.
+This is a compile-time choice for the whole variable, not a runtime type
+change. Explicit annotations remain authoritative, and the initializer must
+fit the inferred type.
+
 For unannotated numeric locals, concrete usage constraints are collected before
 materialisation. Known function and FFI parameter types, typed assignments,
 explicit return types, and concrete numeric operands in arithmetic and comparisons

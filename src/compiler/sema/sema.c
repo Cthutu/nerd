@@ -21780,7 +21780,9 @@ sema_seed_assignment_context_local_types(const Lexer*           lexer,
     for (u32 i = 0; i < array_count(ast->nodes); ++i) {
         const AstNode* assignment = &ast->nodes[i];
         if (assignment->kind != AK_Assign ||
-            sema_node_is_inside_disabled_top_on_body(options, lexer, ast, i)) {
+            sema_node_is_inside_disabled_top_on_body(options, lexer, ast, i) ||
+            sema_node_is_inside_generic_function(ast, i) ||
+            sema_node_is_inside_generic_impl(ast, i)) {
             continue;
         }
         const AstNode* target = &ast->nodes[assignment->a];
@@ -21816,13 +21818,19 @@ sema_seed_assignment_context_local_types(const Lexer*           lexer,
                 u32 operand_node_index = operand == 0 ? rhs->a : rhs->b;
                 operand_node_index =
                     sema_unwrap_expr_node(ast, operand_node_index);
-                if (ast->nodes[operand_node_index].kind != AK_SymbolRef) {
+                // Tuple/record fields and dereferences retain the loop item's
+                // concrete numeric type just as a bare range item does.
+                u32 root = operand_node_index;
+                while (ast->nodes[root].kind == AK_TupleField ||
+                       ast->nodes[root].kind == AK_Field ||
+                       ast->nodes[root].kind == AK_Deref) {
+                    root = sema_unwrap_expr_node(ast, ast->nodes[root].a);
+                }
+                if (ast->nodes[root].kind != AK_SymbolRef) {
                     continue;
                 }
-                u32 operand_local =
-                    sema->node_local_indices[operand_node_index];
-                if (operand_local == sema_no_local() ||
-                    sema->locals[operand_local].type_index != sema_no_type()) {
+                u32 operand_local = sema->node_local_indices[root];
+                if (operand_local == sema_no_local()) {
                     continue;
                 }
                 if (sema->locals[operand_local].owner_decl_index !=
@@ -21837,11 +21845,11 @@ sema_seed_assignment_context_local_types(const Lexer*           lexer,
                 }
                 const AstNode*    for_node = &ast->nodes[for_node_index];
                 const AstForInfo* for_info = &ast->fors[for_node->a];
-                u32               iterable_node_index =
-                    sema_unwrap_expr_node(ast, for_info->iterable_node_index);
-                AstKind iterable_kind = ast->nodes[iterable_node_index].kind;
-                if (iterable_kind != AK_RangeExclusive &&
-                    iterable_kind != AK_RangeInclusive) {
+                if (for_info->iterable_node_index == U32_MAX ||
+                    sema_node_find_symbol_ref(
+                        ast,
+                        for_info->iterable_node_index,
+                        sema->locals[local_index].symbol_handle) != U32_MAX) {
                     continue;
                 }
                 u32 iterable_type = sema_no_type();
@@ -21855,7 +21863,15 @@ sema_seed_assignment_context_local_types(const Lexer*           lexer,
                         &iterable_type)) {
                     return false;
                 }
-                u32 operand_type = sema->locals[operand_local].type_index;
+                u32 operand_type = sema_no_type();
+                if (!sema_infer_node_type(lexer,
+                                          ast,
+                                          sema,
+                                          operand_node_index,
+                                          sema_no_type(),
+                                          &operand_type)) {
+                    return false;
+                }
                 if (assignment_type == sema_no_type()) {
                     assignment_type = operand_type;
                 } else if (assignment_type != operand_type) {
