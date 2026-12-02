@@ -494,3 +494,15 @@ The source is evaluated once. The slice borrows the current data and count;
 no allocation, element copy or ownership transfer occurs. A nil array produces
 a null, empty slice. Its count is a snapshot, and growth or freeing the array
 can invalidate the view. Mutating elements through the slice changes the array.
+
+Dynamic-array method lookup first considers built-in and directly implemented
+methods. If none matches, an accessible inherent method on the matching slice
+type can be called when its receiver is a slice value (`self: Self` in an
+`impl []T`). This uses the same borrow conversion, including generic element
+inference. For example, importing `std.iterator` enables `values.iter()` and
+`values.take(n)` on a dynamic array. Normal module visibility rules apply.
+
+This fallback does not provide slice trait implementations to dynamic arrays.
+Slice pointer receivers (`self: ^Self`) need an explicit slice variable, so
+changing the slice header cannot be mistaken for resizing the owning array.
+Returned iterators still borrow the array: do not grow or free it while using them.

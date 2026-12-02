@@ -896,6 +896,15 @@ internal bool lsp_completion_receiver_types_match(const Sema* sema,
         return true;
     }
 
+    if (expected < array_count(sema->types) &&
+        member_type < array_count(sema->types) &&
+        sema->types[expected].kind == STK_Slice &&
+        sema->types[member_type].kind == STK_DynamicArray &&
+        sema->types[expected].first_param_type ==
+            sema->types[member_type].first_param_type) {
+        return true;
+    }
+
     u32 receiver_pointer = lsp_completion_pointer_type(sema, receiver_type);
     if (receiver_pointer != sema_no_type() &&
         sema_materialise_type(sema, receiver_pointer) == expected) {
@@ -977,6 +986,57 @@ lsp_completion_find_builtin_type(const Sema* sema, string name, u32* out_type)
     return false;
 }
 
+// Dynamic-array fallback exposes only slice value receivers, never slice
+// traits.
+internal bool lsp_completion_slice_fallback_allowed(const LspDocument* doc,
+                                                    const Ast*         ast,
+                                                    const Sema*        sema,
+                                                    const SemaMethod*  method,
+                                                    u32 member_type)
+{
+    const Sema* root = &doc->front_end.sema;
+    if (member_type >= array_count(root->types) ||
+        root->types[member_type].kind != STK_DynamicArray) {
+        return true;
+    }
+    u32  target   = method->target_type_node_index;
+    bool slice    = target < array_count(ast->nodes) &&
+                    ast->nodes[target].kind == AK_TypeSlice;
+    u32  concrete = sema_no_type();
+    if (lsp_sema_node_type(sema, target, &concrete) &&
+        concrete < array_count(sema->types)) {
+        slice |= sema->types[concrete].kind == STK_Slice;
+    }
+    if (!slice) {
+        return true;
+    }
+    if (method->is_trait_impl ||
+        method->decl_index >= array_count(sema->decls)) {
+        return false;
+    }
+    u32 value = sema->decls[method->decl_index].value_node_index;
+    if (value >= array_count(ast->nodes) ||
+        ast->nodes[value].kind != AK_FnDef) {
+        return false;
+    }
+    u32 start_index = ast->nodes[value].a;
+    if (start_index >= array_count(ast->nodes)) {
+        return false;
+    }
+    const AstNode* start = &ast->nodes[start_index];
+    if (start->a >= array_count(ast->fn_signatures)) {
+        return false;
+    }
+    const AstFnSignature* signature = &ast->fn_signatures[start->a];
+    if (!signature->param_count ||
+        signature->first_param >= array_count(ast->params)) {
+        return false;
+    }
+    u32 self = ast->params[signature->first_param].type_node_index;
+    return self < array_count(ast->nodes) &&
+           ast->nodes[self].kind != AK_TypePointer;
+}
+
 internal bool
 lsp_completion_module_method_matches_receiver(const LspDocument*   doc,
                                               const LspModuleView* module,
@@ -993,29 +1053,39 @@ internal bool lsp_completion_method_matches_receiver(const LspDocument* doc,
         return false;
     }
 
-    const Sema* sema     = &doc->front_end.sema;
-    u32         expected = sema_no_type();
-    if (!lsp_completion_method_receiver_type(sema, method, &expected)) {
-        if (method->decl_index < array_count(sema->decls)) {
-            const SemaDecl* decl   = &sema->decls[method->decl_index];
-            LspModuleView   module = {0};
-            if (decl->import_module_index != sema_no_decl() &&
-                lsp_program_module_view(
+    const Sema* sema = &doc->front_end.sema;
+    if (method->decl_index < array_count(sema->decls)) {
+        const SemaDecl* decl = &sema->decls[method->decl_index];
+        if (decl->import_module_index != sema_no_decl()) {
+            LspModuleView module = {0};
+            if (!lsp_program_module_view(
                     &doc->program, decl->import_module_index, &module)) {
-                for (u32 i = 0; i < array_count(module.sema->methods); ++i) {
-                    const SemaMethod* source_method = &module.sema->methods[i];
-                    if (source_method->decl_index == decl->import_decl_index) {
-                        return lsp_completion_module_method_matches_receiver(
-                            doc,
-                            &module,
-                            source_method,
-                            receiver_type,
-                            member_type);
-                    }
+                return false;
+            }
+            for (u32 i = 0; i < array_count(module.sema->methods); ++i) {
+                const SemaMethod* source = &module.sema->methods[i];
+                if (source->decl_index == decl->import_decl_index) {
+                    return lsp_completion_module_method_matches_receiver(
+                        doc, &module, source, receiver_type, member_type);
                 }
             }
+            return false;
         }
-
+    }
+    if (!lsp_completion_slice_fallback_allowed(
+            doc, &doc->front_end.ast, sema, method, member_type)) {
+        return false;
+    }
+    if (method->generic_params_index != U32_MAX) {
+        LspModuleView local = {.module_index = doc->program.root_module_index,
+                               .lexer        = &doc->front_end.lexer,
+                               .ast          = &doc->front_end.ast,
+                               .sema         = sema};
+        return lsp_completion_module_method_matches_receiver(
+            doc, &local, method, receiver_type, member_type);
+    }
+    u32 expected = sema_no_type();
+    if (!lsp_completion_method_receiver_type(sema, method, &expected)) {
         u32 target_type = sema_no_type();
         if (!lsp_sema_node_type(
                 sema, method->target_type_node_index, &target_type)) {
@@ -1039,14 +1109,17 @@ lsp_completion_module_method_matches_receiver(const LspDocument*   doc,
                                               u32 receiver_type,
                                               u32 member_type)
 {
-    if (!method->is_public || !method->first_param_is_receiver ||
-        method->symbol_handle == U32_MAX) {
+    if ((!method->is_public && module->sema != &doc->front_end.sema) ||
+        !method->first_param_is_receiver || method->symbol_handle == U32_MAX ||
+        !lsp_completion_slice_fallback_allowed(
+            doc, module->ast, module->sema, method, member_type)) {
         return false;
     }
 
     u32  source_type      = sema_no_type();
     bool source_is_target = false;
-    if (!lsp_completion_method_receiver_type(
+    if (method->generic_params_index != U32_MAX ||
+        !lsp_completion_method_receiver_type(
             module->sema, method, &source_type)) {
         if (method->generic_params_index != U32_MAX &&
             method->generic_params_index <

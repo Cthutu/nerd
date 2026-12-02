@@ -10,8 +10,9 @@ stack use to O(log n). Average running time is O(n log n), worst case O(n^2).
 Floating-point callers must supply a consistent policy for NaNs.
 
 `std.iterator` provides typed `Iter[I, T]` adapters. `slice.iter()` yields
-shallow values, unlike native array loops which yield pointers. For arrays and
-dynamic arrays, write `values[..].iter()`. `Map.iter()` yields `(key, value)`
+shallow values, unlike native array loops which yield pointers. Dynamic arrays can call
+`values.iter()` and `values.take(n)` directly through slice value-method fallback.
+For fixed arrays, write `values[..].iter()`. `Map.iter()` yields `(key, value)`
 copies; the existing `Map.items()` still yields borrowed value pointers.
 Custom sources can construct `Iter[State, Item] { source, step }`, with
 `step: fn (source: ^State) -> ?Item`. Iterator copies copy state, not allocation

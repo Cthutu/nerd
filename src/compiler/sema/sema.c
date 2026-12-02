@@ -17163,8 +17163,12 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
         return false;
     }
 
-    u32 first_pass = explicit_trait_symbol == U32_MAX ? 0 : 1;
-    for (u32 pass = first_pass; pass < 2; ++pass) {
+    u32  first_pass       = explicit_trait_symbol == U32_MAX ? 0 : 1;
+    bool dynamic_receiver = receiver_type < array_count(sema->types) &&
+                            sema->types[receiver_type].kind == STK_DynamicArray;
+    u32  pass_count =
+        dynamic_receiver && explicit_trait_symbol == U32_MAX ? 3 : 2;
+    for (u32 pass = first_pass; pass < pass_count; ++pass) {
         bool want_trait_method = pass == 1;
         for (u32 i = 0; i < array_count(sema->methods); ++i) {
             SemaMethod        method_value = sema->methods[i];
@@ -17231,6 +17235,30 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                 &source_ast->fn_signatures[source_fn_start->a];
             if (source_signature->param_count == 0) {
                 continue;
+            }
+
+            // A dynamic array's own methods (including traits) win over a
+            // borrowed slice view. Slice traits do not become array traits.
+            if (dynamic_receiver) {
+                u32  target = source_method->target_type_node_index;
+                bool slice_target =
+                    target < array_count(source_ast->nodes) &&
+                    source_ast->nodes[target].kind == AK_TypeSlice;
+                if (!slice_target &&
+                    source_method->generic_params_index == U32_MAX) {
+                    u32 concrete = sema_no_type();
+                    if (sema_resolve_type_node(source_lexer,
+                                               source_ast,
+                                               source_sema,
+                                               target,
+                                               &concrete)) {
+                        slice_target =
+                            source_sema->types[concrete].kind == STK_Slice;
+                    }
+                }
+                if (slice_target != (pass == 2)) {
+                    continue;
+                }
             }
 
             const AstGenericParams* generic =
@@ -17396,6 +17424,11 @@ internal bool sema_try_resolve_method_call(const Lexer* lexer,
                                            &source_expected_self)) {
                 array_free(source_arg_types);
                 return false;
+            }
+            if (dynamic_receiver && pass == 2 &&
+                source_sema->types[source_expected_self].kind != STK_Slice) {
+                array_free(source_arg_types);
+                continue;
             }
             u32 expected_self = imported
                                     ? sema_import_type((Lexer*)lexer,
@@ -27405,8 +27438,14 @@ validate_type:
                         sema_add_function_type(sema, NULL, type_index);
                     break;
                 }
+                u32 builtin_dynamic_method = sema_no_type();
                 if (receiver_type != sema_no_type() &&
-                    sema->types[receiver_type].kind == STK_DynamicArray) {
+                    sema->types[receiver_type].kind == STK_DynamicArray &&
+                    sema_dynarray_method_signature(sema,
+                                                   lexer,
+                                                   receiver_type,
+                                                   field_callee->b,
+                                                   &builtin_dynamic_method)) {
                     if (!sema_node_can_mutate_dynarray(ast, field_callee->a)) {
                         return error_0305_invalid_assignment_target(
                             lexer->source,
