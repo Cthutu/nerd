@@ -11,6 +11,12 @@ completed plans remain in Git history.
   through `Self` inside generic impl functions. Minimal reproductions are in
   [compiler issues](docs/compiler-issues.md).
 
+## Requested language compatibility
+
+- Ensure every dynamic array `[..]T` can be passed to a parameter of type `[]T`.
+  Requested by Matt on 2 December 2026; queued, not yet verified. Cover argument
+  conversion with regression tests, including generic and empty-array cases.
+
 ## Active Standard-Library Work
 
 ### Kerberos and integration
