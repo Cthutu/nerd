@@ -10322,10 +10322,13 @@ internal bool format_emit_token_stream_block(StringBuilder* sb,
         .at_line_start = true,
     };
 
-    u32       comment_index                  = 0;
-    u32       multiline_bracket_depth        = 0;
-    u32       paren_depth                    = 0;
-    bool      in_interpolated_string         = false;
+    u32  comment_index           = 0;
+    u32  multiline_bracket_depth = 0;
+    u32  paren_depth             = 0;
+    bool in_interpolated_string  = false;
+    u32* interpolation_braces =
+        arena_alloc(&temp_arena, array_count(lexer.tokens) * sizeof(u32));
+    u32       interpolation_depth            = 0;
     u32       interp_multiline_depth         = 0;
     TokenKind previous_kind                  = TK_EOF;
     bool      previous_plus_continues_string = false;
@@ -10489,11 +10492,16 @@ internal bool format_emit_token_stream_block(StringBuilder* sb,
         if (kind == TK_InterpolatedStringStart ||
             kind == TK_StringContinuationStart) {
             sb_append_string(sb, format_token_text(&lexer, i));
-            in_interpolated_string = true;
+            interpolation_braces[interpolation_depth++] = 0;
+            in_interpolated_string                      = true;
         } else if (kind == TK_InterpolatedStringEnd) {
             sb_append_string(sb, format_token_text(&lexer, i));
-            in_interpolated_string = false;
-        } else if (in_interpolated_string && kind == TK_String) {
+            if (interpolation_depth > 0) {
+                interpolation_depth--;
+            }
+            in_interpolated_string = interpolation_depth > 0;
+        } else if (in_interpolated_string && kind == TK_String &&
+                   interpolation_braces[interpolation_depth - 1] == 0) {
             u32 string_index = format_token_string_index(&lexer, i);
             if (string_index < array_count(lexer.strings)) {
                 format_emit_interpolated_string_text(
@@ -10525,6 +10533,17 @@ internal bool format_emit_token_stream_block(StringBuilder* sb,
             }
         } else {
             sb_append_string(sb, format_token_text(&lexer, i));
+        }
+
+        // Literal text chunks share TK_String with quoted expression values.
+        // Track each nested interpolation separately to preserve both forms.
+        if (interpolation_depth > 0) {
+            u32* braces = &interpolation_braces[interpolation_depth - 1];
+            if (kind == TK_LBrace) {
+                (*braces)++;
+            } else if (kind == TK_RBrace && *braces > 0) {
+                (*braces)--;
+            }
         }
 
         u32  trailing_comment     = U32_MAX;

@@ -137,3 +137,8 @@ Source-test names remain a single string token in both structured and fallback
 formatting. String layout preserves a missing final newline, empty literals at
 wrap boundaries and UTF-8 character boundaries. Extraction binders are retained
 when formatting return guards, and slice assignments use the structured CST path.
+
+Fallback token formatting tracks the brace depth of every nested interpolated
+string. Only literal text chunks are emitted without quotes; quoted string
+values inside interpolation expressions retain their delimiters, including
+inside nested interpolations and after returning to the outer text.
