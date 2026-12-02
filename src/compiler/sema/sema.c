@@ -13204,6 +13204,7 @@ sema_type_matches(const Sema* sema, u32 expected_type, u32 actual_type)
 
     if (sema->types[expected_type].kind == STK_Slice &&
         (sema->types[actual_type].kind == STK_Array ||
+         sema->types[actual_type].kind == STK_DynamicArray ||
          sema->types[actual_type].kind == STK_Box) &&
         sema->types[expected_type].first_param_type ==
             sema->types[actual_type].first_param_type) {
@@ -15359,6 +15360,7 @@ bool sema_bind_generic_type_node(const Lexer*            lexer,
 
     if (type_node->kind == AK_TypeSlice &&
         (sema->types[actual_type].kind == STK_Slice ||
+         sema->types[actual_type].kind == STK_DynamicArray ||
          sema->types[actual_type].kind == STK_Array ||
          sema->types[actual_type].kind == STK_Box)) {
         return sema_bind_generic_type_node(

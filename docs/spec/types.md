@@ -482,3 +482,15 @@ representation is not an inline C array; use `.data` at FFI boundaries.
 
 `Type.size` returns the type storage size even when a record declares a field
 named `size`; `value.size` still reads that record field.
+
+### Borrowing dynamic arrays as slices
+
+A dynamic array `[..]T` implicitly converts to `[]T` when a slice is expected,
+including function arguments, initialisers, assignments and returns. Generic
+`[]T` parameters infer the element type from dynamic-array arguments. Element
+types must match exactly: this does not convert individual elements.
+
+The source is evaluated once. The slice borrows the current data and count;
+no allocation, element copy or ownership transfer occurs. A nil array produces
+a null, empty slice. Its count is a snapshot, and growth or freeing the array
+can invalidate the view. Mutating elements through the slice changes the array.

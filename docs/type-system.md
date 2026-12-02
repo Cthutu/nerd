@@ -690,3 +690,15 @@ Today the semantic type system is focused on:
 HIR lowering and both code generators consult semantic type tables. Keep those
 tables alive through generation; HIR is not a standalone serialised type system.
 A VM would require a separate representation and lifetime design.
+
+### Borrowing dynamic arrays as slices
+
+A dynamic array `[..]T` implicitly converts to `[]T` when a slice is expected,
+including function arguments, initialisers, assignments and returns. Generic
+`[]T` parameters infer the element type from dynamic-array arguments. Element
+types must match exactly: this does not convert individual elements.
+
+The source is evaluated once. The slice borrows the current data and count;
+no allocation, element copy or ownership transfer occurs. A nil array produces
+a null, empty slice. Its count is a snapshot, and growth or freeing the array
+can invalidate the view. Mutating elements through the slice changes the array.

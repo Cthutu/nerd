@@ -3496,8 +3496,13 @@ internal u32 llvm_debug_lexical_scope(LlvmDebugModule* debug,
     return id;
 }
 
-internal string    llvm_type_string(LlvmFunctionContext* ctx, u32 type_index);
-internal u64       llvm_type_storage_bytes(const Sema* sema, u32 type_index);
+internal string llvm_type_string(LlvmFunctionContext* ctx, u32 type_index);
+internal u64    llvm_type_storage_bytes(const Sema* sema, u32 type_index);
+internal string llvm_dynamic_array_load_header_field(LlvmFunctionContext* ctx,
+                                                     string               data,
+                                                     u32    field_index,
+                                                     string type);
+
 internal LlvmValue llvm_coerce_value_to_type(LlvmFunctionContext* ctx,
                                              LlvmValue            value,
                                              u32                  target_type);
@@ -5388,6 +5393,74 @@ internal LlvmValue llvm_coerce_value_to_type(LlvmFunctionContext* ctx,
         };
     }
 
+    if (source_kind == STK_DynamicArray &&
+        (target_kind == STK_Slice || target_kind == STK_String)) {
+        string result_ptr = llvm_temp(ctx);
+        sb_format(ctx->sb,
+                  "  " STRINGP " = alloca { ptr, i64 }\n",
+                  STRINGV(result_ptr));
+
+        string is_null = llvm_temp(ctx);
+        sb_format(ctx->sb,
+                  "  " STRINGP " = icmp eq ptr " STRINGP ", null\n",
+                  STRINGV(is_null),
+                  STRINGV(value.value));
+        string empty_label = llvm_label(ctx, "dynarray.view.empty");
+        string load_label  = llvm_label(ctx, "dynarray.view.load");
+        string done_label  = llvm_label(ctx, "dynarray.view.done");
+        sb_format(ctx->sb,
+                  "  br i1 " STRINGP ", label %%" STRINGP ", label %%" STRINGP
+                  "\n",
+                  STRINGV(is_null),
+                  STRINGV(empty_label),
+                  STRINGV(load_label));
+
+        sb_format(ctx->sb, STRINGP ":\n", STRINGV(empty_label));
+        sb_format(ctx->sb,
+                  "  store { ptr, i64 } { ptr null, i64 0 }, ptr " STRINGP "\n"
+                  "  br label %%" STRINGP "\n",
+                  STRINGV(result_ptr),
+                  STRINGV(done_label));
+
+        sb_format(ctx->sb, STRINGP ":\n", STRINGV(load_label));
+        string data =
+            llvm_dynamic_array_load_header_field(ctx, value.value, 0, s("ptr"));
+        string count =
+            llvm_dynamic_array_load_header_field(ctx, value.value, 1, s("i64"));
+        string view0 = llvm_temp(ctx);
+        sb_format(ctx->sb,
+                  "  " STRINGP
+                  " = insertvalue { ptr, i64 } poison, ptr " STRINGP ", 0\n",
+                  STRINGV(view0),
+                  STRINGV(data));
+        string view1 = llvm_temp(ctx);
+        sb_format(ctx->sb,
+                  "  " STRINGP " = insertvalue { ptr, i64 } " STRINGP
+                  ", i64 " STRINGP ", 1\n",
+                  STRINGV(view1),
+                  STRINGV(view0),
+                  STRINGV(count));
+        sb_format(ctx->sb,
+                  "  store { ptr, i64 } " STRINGP ", ptr " STRINGP "\n"
+                  "  br label %%" STRINGP "\n",
+                  STRINGV(view1),
+                  STRINGV(result_ptr),
+                  STRINGV(done_label));
+
+        sb_format(ctx->sb, STRINGP ":\n", STRINGV(done_label));
+        string result = llvm_temp(ctx);
+        sb_format(ctx->sb,
+                  "  " STRINGP " = load { ptr, i64 }, ptr " STRINGP "\n",
+                  STRINGV(result),
+                  STRINGV(result_ptr));
+        ctx->block_terminated = false;
+        return (LlvmValue){
+            .ok         = true,
+            .type_index = target_type,
+            .value      = result,
+        };
+    }
+
     if (target_kind == STK_Slice && source_kind == STK_Box &&
         ctx->sema->types[target_type].first_param_type ==
             ctx->sema->types[value.type_index].first_param_type) {
@@ -6599,11 +6672,6 @@ llvm_emit_imported_constant_value(LlvmFunctionContext* ctx,
     }
     return (LlvmValue){0};
 }
-
-internal string llvm_dynamic_array_load_header_field(LlvmFunctionContext* ctx,
-                                                     string               data,
-                                                     u32    field_index,
-                                                     string type);
 
 internal string llvm_dynamic_array_header_field_ptr(LlvmFunctionContext* ctx,
                                                     string               header,
@@ -15190,74 +15258,8 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
             if (llvm_type_kind(ctx->sema, operand.type_index) ==
                     STK_DynamicArray &&
                 llvm_type_kind(ctx->sema, expr->type_index) == STK_String) {
-                string result_ptr = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP " = alloca { ptr, i64 }\n",
-                          STRINGV(result_ptr));
-
-                string is_null = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP " = icmp eq ptr " STRINGP ", null\n",
-                          STRINGV(is_null),
-                          STRINGV(operand.value));
-                string empty_label = llvm_label(ctx, "dynarray.string.empty");
-                string load_label  = llvm_label(ctx, "dynarray.string.load");
-                string done_label  = llvm_label(ctx, "dynarray.string.done");
-                sb_format(ctx->sb,
-                          "  br i1 " STRINGP ", label %%" STRINGP
-                          ", label %%" STRINGP "\n",
-                          STRINGV(is_null),
-                          STRINGV(empty_label),
-                          STRINGV(load_label));
-
-                sb_format(ctx->sb, STRINGP ":\n", STRINGV(empty_label));
-                sb_format(
-                    ctx->sb,
-                    "  store { ptr, i64 } { ptr null, i64 0 }, ptr " STRINGP
-                    "\n"
-                    "  br label %%" STRINGP "\n",
-                    STRINGV(result_ptr),
-                    STRINGV(done_label));
-
-                sb_format(ctx->sb, STRINGP ":\n", STRINGV(load_label));
-                string data = llvm_dynamic_array_load_header_field(
-                    ctx, operand.value, 0, s("ptr"));
-                string count = llvm_dynamic_array_load_header_field(
-                    ctx, operand.value, 1, s("i64"));
-                string string0 = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP
-                          " = insertvalue { ptr, i64 } poison, ptr " STRINGP
-                          ", 0\n",
-                          STRINGV(string0),
-                          STRINGV(data));
-                string string1 = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP " = insertvalue { ptr, i64 } " STRINGP
-                          ", i64 " STRINGP ", 1\n",
-                          STRINGV(string1),
-                          STRINGV(string0),
-                          STRINGV(count));
-                sb_format(ctx->sb,
-                          "  store { ptr, i64 } " STRINGP ", ptr " STRINGP "\n"
-                          "  br label %%" STRINGP "\n",
-                          STRINGV(string1),
-                          STRINGV(result_ptr),
-                          STRINGV(done_label));
-
-                sb_format(ctx->sb, STRINGP ":\n", STRINGV(done_label));
-                string result = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP " = load { ptr, i64 }, ptr " STRINGP
-                          "\n",
-                          STRINGV(result),
-                          STRINGV(result_ptr));
-                ctx->block_terminated = false;
-                return (LlvmValue){
-                    .ok         = true,
-                    .type_index = expr->type_index,
-                    .value      = result,
-                };
+                return llvm_coerce_value_to_type(
+                    ctx, operand, expr->type_index);
             }
 
             if (llvm_type_kind(ctx->sema, operand.type_index) == STK_Enum &&

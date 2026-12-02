@@ -536,7 +536,13 @@ when moving the last element is acceptable. Both require a valid live index.
 
 ## Borrowing dynamic-array storage
 
-Take a slice to borrow a dynamic array's current elements:
+A dynamic array automatically borrows as a slice when `[]T` is expected.
+For example, pass `values` directly to a function taking `[]i32`, or write
+`view: []i32 = values`. Generic slice parameters infer `T` too. The element
+types must match; no allocation or element conversion occurs. An unallocated
+array becomes an empty slice.
+
+Use explicit slicing when no destination type supplies that context:
 
 ```nerd
 main :: fn () -> i32 {
