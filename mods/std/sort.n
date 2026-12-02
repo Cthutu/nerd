@@ -1,0 +1,132 @@
+-- Nerd Standard Library (NSL) Copyright (c) 2026 Matt Davies In-place, unstable
+-- three-way quicksort of borrowed slices.
+
+-- Exchanges shallow values without allocating or changing ownership.
+swap :: fn [T] (values: []T, first: usize, second: usize) {
+    saved := values[first]
+    values[first] = values[second]
+    values[second] = saved
+}
+
+-- Sorts using a consistent strict comes-before predicate. Equal values may
+-- move. Recursing only into the smaller partition bounds stack usage to O(log
+-- n).
+pub qsort_by :: fn [T] (values: []T, before: fn (a: T, b: T) -> bool) {
+    remaining := values
+    for remaining.count > 1 {
+        pivot         := remaining[remaining.count / 2]
+        lower : usize = 0
+        index : usize = 0
+        upper         := remaining.count
+
+        for index < upper {
+            on {
+                before(remaining[index], pivot) => {
+                    swap(remaining, lower, index)
+                    lower += 1
+                    index += 1
+                }
+                before(pivot, remaining[index]) => {
+                    upper -= 1
+                    swap(remaining, index, upper)
+                }
+                else => index += 1
+            }
+        }
+        on lower < remaining.count - upper {
+            yes => {
+                qsort_by(remaining[..lower], before)
+                remaining = remaining[upper..]
+            }
+
+            no => {
+                qsort_by(remaining[upper..], before)
+                remaining = remaining[..lower]
+            }
+        }
+    }
+}
+
+-- Compares using the element's normal ordering without subtraction overflow.
+ordered_before :: fn [T] (a: T, b: T) -> bool
+where T: Order {
+    return a < b
+}
+
+-- Sorts ascending using the element's Order implementation.
+pub qsort :: fn [T] (values: []T)
+where T: Order {
+    qsort_by(values, ordered_before[T])
+}
+
+test "sort empty, singleton, duplicates and adversarial order" {
+    empty : []i32
+    qsort(empty)
+    one := [42]
+    qsort(one[..])
+    assert one[0] == 42
+    values   : [1024]i32
+    expected : [17]usize
+    actual   : [17]usize
+
+    for i in [0 .. values.count] {
+        values[i] = ((values.count - i) % 17).as(i32)
+        expected[values[i].as(usize)] += 1
+    }
+    qsort(values[..])
+    for i in [1 .. values.count] {
+        assert values[i - 1] <= values[i]
+    }
+    for value in values {
+        actual[value^.as(usize)] += 1
+    }
+    assert actual == expected
+    qsort(values[..])
+    qsort_by(values[..], fn (a: i32, b: i32) -> bool {
+        return a > b
+    })
+    for i in [1 .. values.count] {
+        assert values[i - 1] >= values[i]
+    }
+    for i in [0 .. values.count] {
+        values[i] = 7
+    }
+    qsort(values[..])
+    for value in values {
+        assert value^ == 7
+    }
+    extremes := [2147483647, -2147483647 - 1, 0]
+    qsort(extremes[..])
+    assert extremes == [-2147483647 - 1, 0, 2147483647]
+}
+
+test "sort honours custom ordering and sub-slice boundaries" {
+    values := [Ranked {
+        rank: 4
+    }
+    , Ranked {
+        rank: 2
+    }
+    , Ranked {
+        rank: 3
+    }
+    ]
+    qsort(values[..])
+    assert values[0].rank == 2 && values[2].rank == 4
+    numbers := [99, 3, 1, 2, 88]
+    qsort(numbers[1 .. 4])
+    assert numbers == [99, 1, 2, 3, 88]
+}
+
+test {
+    Ranked :: plex {
+        rank i32
+    }
+    impl Order for Ranked {
+        compare :: fn (self: Self, other: Self) -> i32 {
+            return on {
+                self.rank < other.rank => - 1 self.rank > other.rank => 1 else => 0
+            }
+        }
+    }
+}

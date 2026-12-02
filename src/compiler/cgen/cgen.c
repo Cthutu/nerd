@@ -1224,7 +1224,8 @@ internal cstr cgen_equal(CGen* c, CValue a, CValue b, u32 depth)
 }
 internal cstr cgen_pattern(CGen* c, u32 index, CValue value)
 {
-    const HirPattern* p = &cgen_hir(c)->patterns[index];
+    u32               scrutinee_type = value.type;
+    const HirPattern* p              = &cgen_hir(c)->patterns[index];
     if (p->kind == HIR_PATTERN_Ignore) {
         return "true";
     }
@@ -1264,8 +1265,12 @@ internal cstr cgen_pattern(CGen* c, u32 index, CValue value)
             if ((cgen_kind(c, value.type) == STK_Plex ||
                  cgen_kind(c, value.type) == STK_Tuple) &&
                 !(p->kind == HIR_PATTERN_EnumVariant &&
-                  cgen_kind(c, value.type) == STK_Plex && p->child_count == 1 &&
-                  !ch->has_field_name)) {
+                  (cgen_kind(c, value.type) == STK_Plex ||
+                   (cgen_sema(c)
+                        ->types[cgen_canonical(c, scrutinee_type)]
+                        .flags &
+                    (STF_Optional | STF_Result))) &&
+                  p->child_count == 1 && !ch->has_field_name)) {
                 u32 fi =
                     ch->has_field_name
                         ? cgen_field_index(c, value.type, ch->symbol_handle)

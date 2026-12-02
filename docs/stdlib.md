@@ -83,6 +83,9 @@ library is organised into three layers:
 - `std.thread` and `std.sync`
   Experimental joinable threads, non-recursive mutexes and predicate-based
   conditions. See [lifetime and synchronisation contracts](stdlib-thread-sync.md).
+- `std.sort` and `std.iterator`
+  In-place quicksort, lazy take adapters and arena-backed sorted snapshots.
+  See [sorting and iterators](stdlib-iteration.md).
 - `std.slice`
   Borrowing slice membership with an `Eq` constraint.
 - `std.time`

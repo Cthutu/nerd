@@ -2,6 +2,7 @@
 -- maps with borrowed, immutable keys and shallow value copies.
 
 use std.hash
+use std.iterator
 
 -- Stores one entry inline; empty slots terminate a linear probe.
 Slot :: plex [K, V] {
@@ -143,6 +144,21 @@ where K: Hash,
         self.count = 0
     }
 
+    -- Iterates shallow (key, value) tuples without allocating; do not structurally mutate the map.
+    pub iter :: fn (self: ^Self) -> Iter[MapIterator[K, V], (K, V)] {
+        return { source: self.items() step: map_tuple_next[(K, V)] }
+    }
+
+    -- Allocates shallow (key, value) copies. Caller frees the array, not its borrowed payloads.
+    pub to_dynamic_array :: fn (self: ^Self) -> [..](K, V) {
+        result : [..](K, V)
+        result.reserve_to(self.count)
+        for entry in self.items() {
+            result.push((entry.key, entry.value^))
+        }
+        return result
+    }
+
     -- Borrows the map for iteration. Do not structurally mutate it while iterating.
     pub items :: fn (self: ^Self) -> MapIterator[K, V] {
         return { slots: self.slots[..] index: 0 }
@@ -183,4 +199,40 @@ test "counts borrowed keys and reuses storage" {
     assert counts.count == 0
     counts.set("spider", 4)
     assert counts.get("spider") == 4
+}
+
+-- Converts the borrowed entry into a shallow tuple without owning its payloads.
+map_tuple_next :: fn [K, V] (source: ^MapIterator[K, V]) -> ?(K, V) {
+    on source.next() {
+        entry  => return (entry.key, entry.value^)
+        else   => return nil
+    }
+}
+
+test "tuple snapshots survive map mutation and rank the highest counts" {
+    counts : Map[u32, u32]
+    defer counts.free()
+    empty := counts.to_dynamic_array()
+    defer empty.free()
+    assert empty.count == 0
+    counts.set(10, 2)
+    counts.set(20, 7)
+    counts.set(30, 4)
+    counts.set(40, 9)
+    snapshot := counts.to_dynamic_array()
+    defer snapshot.free()
+    assert snapshot.count == 4
+    top := counts.iter().sorted_by(fn (a: (u32, u32), b: (u32, u32)) -> bool {
+        return a.1 > b.1
+    }).take(3)
+    counts.clear()
+    assert top.next() == (40.as(u32), 9.as(u32))
+    assert top.next() == (20.as(u32), 7.as(u32))
+    assert top.next() == (30.as(u32), 4.as(u32))
+    assert top.next() == nil
+    total : u32 = 0
+    for entry in snapshot {
+        total += entry.1
+    }
+    assert total == 22
 }

@@ -2084,3 +2084,12 @@ when necessary. Creating a fresh empty branch scope while retaining its binder
 indices would resolve shadowing references to outer locals and report the real
 binder as unused. Branch scope indices live beside binder indices in semantic
 side tables, including generic snapshots/instantiations and their cleanup.
+
+### Generic iteration and ordering
+
+Block-bodied generic functions publish a provisional concrete signature before
+body inference so recursive calls reuse the same specialisation. Completed
+instantiations replace the provisional record with their node-table snapshots.
+Numeric/pointer built-in ordering satisfies `Order`; imported Order evidence is
+resolved in its defining module, as with Eq. Optional/result tuple payloads
+remain whole values during pattern binding in both LLVM and C emission.

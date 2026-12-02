@@ -32,6 +32,8 @@ main :: fn () {
 | `reserve(count)` | Reserve room for at least this many entries, retaining existing entries. |
 | `clear()` | Remove entries while retaining the allocation. |
 | `free()` | Release backing storage and restore the allocation-free empty state. Repeated calls are safe. |
+| `to_dynamic_array()` | Caller-owned `[..](K, V)` shallow snapshot; call `free()` on the returned array. |
+| `iter()` | Allocation-free tuple-value iterator supporting `take`, `sorted` and `sorted_by`. |
 | `items()` | Allocation-free borrowed `MapIterator[K, V]`. |
 
 Iteration order is unspecified. `MapEntry[K, V]` contains a copied `key: K`
@@ -81,3 +83,34 @@ entries back where required by their probe paths, without tombstones. The
 Allocation failure follows the runtime's normal allocation policy. Capacity
 arithmetic is checked before growing. Neither the map nor its iterators provide
 internal synchronisation.
+
+## Ranking entries
+
+```nerd
+use std.map
+use std.iterator
+use std.sort
+
+main :: fn () {
+    counts: Map[u32, u32]
+    defer counts.free()
+    counts.set(10, 2)
+    counts.set(20, 7)
+    counts.set(30, 4)
+    counts.set(40, 9)
+    for elem in counts.iter().sorted_by(
+        fn (a: (u32, u32), b: (u32, u32)) -> bool { return a.1 > b.1 }
+    ).take(3) {
+        prn($"{elem.0}: {elem.1}")
+    }
+}
+```
+
+This prints keys 40, 20 and 30 with counts 9, 7 and 4. Use `>` for largest
+first, `<` for smallest first. A block-bodied comparator requires `-> bool`.
+For deterministic ties, compare keys when counts match.
+
+`to_dynamic_array()` copies keys and values, not their referenced allocations.
+Its array is independent of subsequent map mutation, but strings and other
+borrowed payloads must stay alive. Sort it with `qsort_by(entries[..], before)`.
+See [sorting and iterators](stdlib-iteration.md) for allocation and lifetime rules.

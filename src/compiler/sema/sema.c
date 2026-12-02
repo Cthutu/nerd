@@ -14455,34 +14455,71 @@ internal u32 sema_find_core_order_method_decl(
             method->symbol_handle == U32_MAX ||
             !string_eq_cstr(lex_symbol(lexer, method->symbol_handle),
                             "compare") ||
-            method->impl_node_index >= array_count(ast->nodes) ||
             method->decl_index >= array_count(sema->decls)) {
             continue;
         }
 
-        const AstNode* impl_node = &ast->nodes[method->impl_node_index];
-        if (impl_node->kind != AK_Impl ||
-            impl_node->a >= array_count(ast->impls)) {
-            continue;
+        const SemaDecl*   decl              = &sema->decls[method->decl_index];
+        const Lexer*      source_lexer      = lexer;
+        const Ast*        source_ast        = ast;
+        Sema*             source_sema       = sema;
+        u32               source_decl_index = method->decl_index;
+        const SemaMethod* source_method     = method;
+        bool imported = decl->import_module_index != sema_no_decl();
+        if (imported) {
+            if (!sema_imported_decl_source(sema,
+                                           decl,
+                                           &source_lexer,
+                                           &source_ast,
+                                           &source_sema,
+                                           &source_decl_index)) {
+                continue;
+            }
+            source_method =
+                sema_find_method_for_decl(source_sema, source_decl_index);
+            if (source_method == NULL) {
+                continue;
+            }
         }
 
-        const AstImplInfo* impl = &ast->impls[impl_node->a];
-        if (sema_trait_symbol_from_type_node(
-                ast, impl->trait_type_node_index) != order_trait) {
+        if (source_method->impl_node_index >= array_count(source_ast->nodes) ||
+            !sema_method_matches_trait_symbol(
+                lexer, source_lexer, source_ast, source_method, order_trait)) {
             continue;
         }
 
         u32 target_type = sema_no_type();
-        if (!sema_resolve_type_node(lexer,
-                                    ast,
-                                    sema,
-                                    method->target_type_node_index,
+        if (!sema_resolve_type_node(source_lexer,
+                                    source_ast,
+                                    source_sema,
+                                    source_method->target_type_node_index,
                                     &target_type) ||
+            (imported &&
+             (target_type = sema_import_type((Lexer*)lexer,
+                                             sema,
+                                             source_lexer,
+                                             source_sema,
+                                             target_type)) == sema_no_type()) ||
             !sema_type_matches(sema, target_type, lhs_type)) {
             continue;
         }
 
-        u32 fn_type = sema->decls[method->decl_index].type_index;
+        u32 method_decl = method->decl_index;
+        u32 fn_type     = source_sema->decls[source_decl_index].type_index;
+        if (fn_type == sema_no_type() &&
+            !sema_infer_node_type(
+                source_lexer,
+                source_ast,
+                source_sema,
+                source_sema->decls[source_decl_index].value_node_index,
+                sema_no_type(),
+                &fn_type)) {
+            return sema_no_decl();
+        }
+        if (imported) {
+            fn_type = sema_import_type(
+                (Lexer*)lexer, sema, source_lexer, source_sema, fn_type);
+        }
         if (fn_type >= array_count(sema->types) ||
             sema->types[fn_type].kind != STK_Function ||
             sema->types[fn_type].param_count < 2 ||
@@ -14500,7 +14537,7 @@ internal u32 sema_find_core_order_method_decl(
             continue;
         }
 
-        return method->decl_index;
+        return method_decl;
     }
 
     return sema_no_decl();
@@ -15662,6 +15699,13 @@ internal bool sema_type_satisfies_trait_constraint(const Lexer* lexer,
         return true;
     }
 
+    u32 core_order = sema_find_core_trait_symbol(lexer, sema, s("Order"));
+    if (trait_symbol == core_order && actual_type != sema_no_type() &&
+        (sema_type_is_numeric(sema, actual_type) ||
+         sema->types[actual_type].kind == STK_Pointer)) {
+        return true;
+    }
+
     u32 core_eq = sema_find_core_trait_symbol(lexer, sema, s("Eq"));
     if (trait_symbol == core_eq &&
         sema_type_has_value_eq(lexer, ast, sema, actual_type)) {
@@ -16399,6 +16443,53 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
         return false;
     }
 
+    // Publish a block signature before checking its body so recursive generic
+    // calls reuse this specialisation rather than instantiate it indefinitely.
+    u32            pending = U32_MAX;
+    const AstNode* fn      = &ast->nodes[decl->value_node_index];
+    if (fn->b == AFK_Block) {
+        const AstFnSignature* signature =
+            &ast->fn_signatures[ast->nodes[fn->a].a];
+        Array(u32) parameters = NULL;
+        u32  result           = sema_builtin_type(sema, STK_Void);
+        bool valid            = true;
+        for (u32 i = 0; i < signature->param_count && valid; ++i) {
+            u32 parameter = sema_no_type();
+            valid         = sema_resolve_type_node(
+                lexer,
+                ast,
+                sema,
+                ast->params[signature->first_param + i].type_node_index,
+                &parameter);
+            array_push(parameters, parameter);
+        }
+        if (valid && signature->return_type_node_index != U32_MAX) {
+            valid = sema_resolve_type_node(
+                lexer, ast, sema, signature->return_type_node_index, &result);
+        }
+        if (!valid) {
+            array_free(parameters);
+            g_sema_type_subst       = previous;
+            g_sema_type_subst_lexer = previous_subst_lexer;
+            sema_restore_node_tables(sema, &node_tables);
+            return false;
+        }
+        u32 callable = sema_add_function_type_ex(
+            sema,
+            parameters,
+            result,
+            signature->is_varargs ? STF_FunctionVarargs : STF_None);
+        array_free(parameters);
+        pending = (u32)array_count(sema->generic_fn_instantiations);
+        array_push(
+            sema->generic_fn_instantiations,
+            ((SemaGenericFnInstantiation){.template_decl_index = decl_index,
+                                          .symbol_handle       = symbol,
+                                          .type_index          = callable,
+                                          .first_arg_type      = first_arg_type,
+                                          .arg_count = generic->symbol_count}));
+    }
+
     u32 type_index = sema_no_type();
     if (!sema_infer_node_type(lexer,
                               ast,
@@ -16419,41 +16510,43 @@ internal bool sema_emit_generic_function_instantiation(const Lexer* lexer,
     }
 
     u32 root_scope = sema->node_scope_indices[decl->value_node_index];
-    array_push(
-        sema->generic_fn_instantiations,
-        (SemaGenericFnInstantiation){
-            .on_branch_local_indices =
-                sema_copy_u32_array(sema->on_branch_local_indices),
-            .on_branch_scope_indices =
-                sema_copy_u32_array(sema->on_branch_scope_indices),
-            .pattern_local_indices =
-                sema_copy_u32_array(sema->pattern_local_indices),
-            .pattern_type_indices =
-                sema_copy_u32_array(sema->pattern_type_indices),
-            .symbol_handle       = symbol,
-            .template_decl_index = decl_index,
-            .fn_node_index       = decl->value_node_index,
-            .root_scope_index    = root_scope,
-            .type_index          = type_index,
-            .first_arg_type      = first_arg_type,
-            .arg_count           = generic->symbol_count,
-            .node_decl_indices   = sema_copy_u32_array(sema->node_decl_indices),
-            .node_local_indices = sema_copy_u32_array(sema->node_local_indices),
-            .node_scope_indices = sema_copy_u32_array(sema->node_scope_indices),
-            .node_lowered_symbol_handles =
-                sema_copy_u32_array(sema->node_lowered_symbol_handles),
-            .node_compound_selected_decl_indices =
-                sema_copy_u32_array(sema->node_compound_selected_decl_indices),
-            .node_type_indices = sema_copy_u32_array(sema->node_type_indices),
-            .node_method_call_decl_indices =
-                sema_copy_u32_array(sema->node_method_call_decl_indices),
-            .node_method_call_receiver_refs =
-                sema_copy_bool_array(sema->node_method_call_receiver_refs),
-            .node_method_call_receiver_derefs =
-                sema_copy_bool_array(sema->node_method_call_receiver_derefs),
-            .node_method_call_explicit_traits =
-                sema_copy_bool_array(sema->node_method_call_explicit_traits),
-        });
+    SemaGenericFnInstantiation completed = (SemaGenericFnInstantiation){
+        .on_branch_local_indices =
+            sema_copy_u32_array(sema->on_branch_local_indices),
+        .on_branch_scope_indices =
+            sema_copy_u32_array(sema->on_branch_scope_indices),
+        .pattern_local_indices =
+            sema_copy_u32_array(sema->pattern_local_indices),
+        .pattern_type_indices = sema_copy_u32_array(sema->pattern_type_indices),
+        .symbol_handle        = symbol,
+        .template_decl_index  = decl_index,
+        .fn_node_index        = decl->value_node_index,
+        .root_scope_index     = root_scope,
+        .type_index           = type_index,
+        .first_arg_type       = first_arg_type,
+        .arg_count            = generic->symbol_count,
+        .node_decl_indices    = sema_copy_u32_array(sema->node_decl_indices),
+        .node_local_indices   = sema_copy_u32_array(sema->node_local_indices),
+        .node_scope_indices   = sema_copy_u32_array(sema->node_scope_indices),
+        .node_lowered_symbol_handles =
+            sema_copy_u32_array(sema->node_lowered_symbol_handles),
+        .node_compound_selected_decl_indices =
+            sema_copy_u32_array(sema->node_compound_selected_decl_indices),
+        .node_type_indices = sema_copy_u32_array(sema->node_type_indices),
+        .node_method_call_decl_indices =
+            sema_copy_u32_array(sema->node_method_call_decl_indices),
+        .node_method_call_receiver_refs =
+            sema_copy_bool_array(sema->node_method_call_receiver_refs),
+        .node_method_call_receiver_derefs =
+            sema_copy_bool_array(sema->node_method_call_receiver_derefs),
+        .node_method_call_explicit_traits =
+            sema_copy_bool_array(sema->node_method_call_explicit_traits),
+    };
+    if (pending != U32_MAX) {
+        sema->generic_fn_instantiations[pending] = completed;
+    } else {
+        array_push(sema->generic_fn_instantiations, completed);
+    }
     sema_restore_node_tables(sema, &node_tables);
 
     *out_symbol = symbol;

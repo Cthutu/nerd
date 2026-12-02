@@ -7317,7 +7317,9 @@ internal LlvmValue llvm_emit_pattern_condition(LlvmFunctionContext* ctx,
                       STRINGV(scrutinee.value));
 
             bool payload_is_tuple =
-                llvm_type_kind(ctx->sema, variant_payload_type) == STK_Tuple;
+                llvm_type_kind(ctx->sema, variant_payload_type) == STK_Tuple &&
+                !(ctx->sema->types[scrutinee.type_index].flags &
+                  (STF_Optional | STF_Result));
             LlvmValue variant_payload =
                 llvm_cast_from_storage_bits(ctx,
                                             (LlvmValue){

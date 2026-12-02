@@ -1,0 +1,184 @@
+-- Nerd Standard Library (NSL) Copyright (c) 2026 Matt Davies Lazy iterator
+-- adapters and eager, arena-backed sorted snapshots.
+
+use std.sort
+
+-- Holds iterator state and its typed next operation; borrowed payloads remain
+-- borrowed.
+pub Iter :: plex [I, T] {
+    source I  -- State copied into this iterator; do not copy allocation owners
+              --     here.
+    step   fn (source: ^I) -> ?T
+    -- Produces the next item from the state.
+}
+
+pub impl [I, T] Iterator[T] for Iter[I, T] {
+
+    -- Advances the source by one item.
+    next :: fn (self: ^Self) -> ?T {
+        return self.step(^self.source)
+    }
+
+}
+
+-- Stores the source and remaining limit for a lazy take operation.
+pub Take :: plex [I, T] {
+    source    Iter[I, T]  -- Source iterator state.
+    remaining usize       -- Number of items still permitted.
+}
+
+-- Stops at the first nil or limit, without reading an extra source item.
+take_next :: fn [I, T] (self: ^Take[I, T]) -> ?T {
+    on self.remaining == 0 => return nil
+    on self.source.next() {
+        item => {
+            self.remaining -= 1
+            return item
+        }
+
+        else => {
+            self.remaining = 0
+            return nil
+        }
+    }
+}
+
+-- Borrows a slice and yields shallow value copies.
+pub SliceIterator :: plex [T] {
+    values []T    -- Borrowed storage, invalidated by reallocation or arena
+                  --     reset.
+    index  usize  -- Next element to yield.
+}
+
+-- Returns the next shallow copy without allocating.
+slice_next :: fn [T] (self: ^SliceIterator[T]) -> ?T {
+    on self.index >= self.values.count => return nil
+    index := self.index
+    self.index += 1
+    return self.values[index]
+}
+
+impl [I, T] Iter[I, T] {
+
+    -- Copies iterator state and limits the number of source reads.
+    pub take :: fn (self: Self, count: usize) -> Iter[Take[I, T], T] {
+        return { source: { source: self remaining: count } step: take_next[(I, T)] }
+    }
+
+    -- Consumes a copy of iterator state into caller-owned shallow values; free the result.
+    pub to_dynamic_array :: fn (self: Self) -> [..]T {
+        source         := self
+        result : [..]T
+
+        for item in source {
+            result.push(item)
+        }
+        return result
+    }
+
+    -- Eagerly collects and sorts shallow copies. Output lives until storage is reset.
+    -- The predicate must be a strict ordering; equal items have unspecified order.
+    pub sorted_by :: fn (self    : Self,
+                         before  : fn (a: T, b: T) -> bool,
+                         storage : ^arena = temp_arena) -> Iter[SliceIterator[T], T] {
+        values := self.to_dynamic_array()
+        defer values.free()
+        qsort_by(values[..], before)
+        output := storage.alloc_array[T](values.count)
+        for index in [0 .. values.count] {
+            output[index] = values[index]
+        }
+        return output.iter()
+    }
+
+}
+
+impl [I, T] Iter[I, T]
+where T: Order {
+
+    -- Eagerly sorts ascending; output lives until storage is reset.
+    pub sorted :: fn (self    : Self,
+                      storage : ^arena = temp_arena) -> Iter[SliceIterator[T], T] {
+        values := self.to_dynamic_array()
+        defer values.free()
+        qsort(values[..])
+        output := storage.alloc_array[T](values.count)
+        for index in [0 .. values.count] {
+            output[index] = values[index]
+        }
+        return output.iter()
+    }
+
+}
+
+impl [T] []T {
+
+    -- Iterates shallow copies; unlike built-in collection loops, items are values.
+    pub iter :: fn (self: Self) -> Iter[SliceIterator[T], T] {
+        return { source: { values: self index: 0 } step: slice_next[T] }
+    }
+
+    -- Lazily yields at most count shallow value copies.
+    pub take :: fn (self  : Self,
+                    count : usize) -> Iter[Take[SliceIterator[T], T], T] {
+        return self.iter().take(count)
+    }
+
+}
+
+test "take is lazy, bounded, fused and chainable" {
+    Counter :: plex {
+        calls ^usize
+        limit usize
+    }
+
+    step :: fn (source: ^Counter) -> ?usize {
+        source.calls^ += 1
+        on source.calls^ > source.limit => return nil
+        return source.calls^
+    }
+
+    calls  : usize = 0
+    source         := Iter[Counter, usize] { source: { calls: ^calls limit: 9 } step }
+
+    for _item in source.take(0) {
+        assert no
+    }
+    assert calls == 0
+    limited := source.take(3).take(2)
+    assert calls == 0
+    assert limited.next() == 1 && limited.next() == 2
+    assert limited.next() == nil && limited.next() == nil
+    assert calls == 2
+    calls = 0
+    short := Iter[Counter, usize] { source: { calls: ^calls limit: 1 } step }.take(9)
+    assert short.next() == 1 && short.next() == nil && short.next() == nil
+    assert calls == 2
+    calls = 0
+    for _item in source.take(9) {
+        break
+    }
+    assert calls == 1
+}
+
+test "sorted snapshots use the selected arena and preserve the input" {
+    storage : arena
+    defer storage.done()
+    values := [3, 1, 2, 1]
+    sorted := values[..].iter().sorted(storage = ^storage)
+
+    assert values == [3, 1, 2, 1]
+    collected := sorted.to_dynamic_array()
+    defer collected.free()
+    assert collected[..] == [1, 1, 2, 3]
+    top := values[..].iter().sorted_by(fn (a: i32, b: i32) -> bool {
+        return a > b
+    }, storage = ^storage).take(2)
+    assert top.next() == 3 && top.next() == 2 && top.next() == nil
+    empty : []i32
+    for _item in empty.iter().sorted(storage = ^storage).take(3) {
+        assert no
+    }
+    values[0] = 99
+    assert collected[3] == 3
+}
