@@ -27,10 +27,12 @@ on "windows" {
         term_original_output_cp   = GetConsoleOutputCP()
         term_original_mode_saved  = yes
 
-        input_mask := (ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT).as(DWORD)
+        -- Quick Edit intercepts mouse input and suppresses ConPTY mouse reporting.
+        -- ReadConsoleInput consumes native records, rather than VT input sequences.
+        input_mask := (ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_QUICK_EDIT_MODE | ENABLE_VIRTUAL_TERMINAL_INPUT).as(DWORD)
 
         input_mode  &= ~input_mask
-        input_mode  |= (ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT).as(DWORD)
+        input_mode  |= (ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS).as(DWORD)
         output_mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING.as(DWORD)
 
         _ := SetConsoleCP(CP_UTF8)

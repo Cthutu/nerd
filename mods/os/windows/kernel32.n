@@ -54,6 +54,8 @@ on "windows" {
     pub ENABLE_ECHO_INPUT                  :: 0x0004
     pub ENABLE_WINDOW_INPUT                :: 0x0008
     pub ENABLE_MOUSE_INPUT                 :: 0x0010
+    pub ENABLE_QUICK_EDIT_MODE             :: 0x0040
+    pub ENABLE_EXTENDED_FLAGS              :: 0x0080
     pub ENABLE_VIRTUAL_TERMINAL_INPUT      :: 0x0200
     pub ENABLE_VIRTUAL_TERMINAL_PROCESSING :: 0x0004
 

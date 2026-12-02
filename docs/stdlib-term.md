@@ -134,7 +134,9 @@ The `modifiers` field uses `TERM_MOD_SHIFT`, `TERM_MOD_CONTROL`,
 ## Terminal Capabilities
 
 Windows console input supplies physical keys, modifiers, text, repeats, and
-releases directly. On VT-style terminals, `std.term` negotiates enhanced Kitty
+releases directly. Raw mode disables Quick Edit so ConPTY forwards mouse events,
+and disables VT input translation because the backend reads native console records.
+The original console modes are restored at shutdown. On VT-style terminals, `std.term` negotiates enhanced Kitty
 keyboard reporting. Supporting terminal emulators can then provide the same
 information through escape sequences.
 
