@@ -39,6 +39,10 @@ func fn.0() -> void {
 @.str.m0.0 = private unnamed_addr constant [1 x i8] c"\00"
 
 declare ptr @nrt_mem_alloc(i64, i64, ptr, i32)
+declare ptr @nrt_array_copy(ptr, i64, i64, ptr, i32)
+declare i64 @nrt_local_array_bytes(i64, i64)
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
 declare ptr @nrt_mem_realloc(ptr, i64, i64, ptr, i32)
 declare void @nrt_mem_free(ptr)
 declare i64 @nrt_mem_size(ptr)
@@ -54,11 +58,11 @@ define internal void @fn.0() {
   %t1 = load ptr, ptr %local.0
   %t2 = alloca { ptr, i64 }
   %t3 = icmp eq ptr %t1, null
-  br i1 %t3, label %dynarray.string.empty.0, label %dynarray.string.load.1
-dynarray.string.empty.0:
+  br i1 %t3, label %dynarray.view.empty.0, label %dynarray.view.load.1
+dynarray.view.empty.0:
   store { ptr, i64 } { ptr null, i64 0 }, ptr %t2
-  br label %dynarray.string.done.2
-dynarray.string.load.1:
+  br label %dynarray.view.done.2
+dynarray.view.load.1:
   %t4 = getelementptr inbounds i8, ptr %t1, i64 -32
   %t5 = getelementptr inbounds { ptr, i64, i64 }, ptr %t4, i64 0, i32 0
   %t6 = load ptr, ptr %t5
@@ -68,8 +72,8 @@ dynarray.string.load.1:
   %t10 = insertvalue { ptr, i64 } poison, ptr %t6, 0
   %t11 = insertvalue { ptr, i64 } %t10, i64 %t9, 1
   store { ptr, i64 } %t11, ptr %t2
-  br label %dynarray.string.done.2
-dynarray.string.done.2:
+  br label %dynarray.view.done.2
+dynarray.view.done.2:
   %t12 = load { ptr, i64 }, ptr %t2
   call void @$prn_text({ ptr, i64 } %t12)
   %t13 = load ptr, ptr %local.0
