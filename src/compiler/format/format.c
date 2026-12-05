@@ -637,9 +637,47 @@ internal int format_expr_precedence(const CstNode* node)
 
 internal u32 g_format_expr_indent_level = 0;
 
+// Keep source UTF-8 without changing the bytes represented by a literal.
+// Consume complete valid scalars together; isolated bytes retain hex escapes.
+internal bool
+format_emit_string_utf8(StringBuilder* sb, string text, usize* index)
+{
+    usize i     = *index;
+    u8    first = text.data[i];
+    if (first < 0x80) {
+        return false;
+    }
+    usize width = first >= 0xc2 && first <= 0xdf   ? 2
+                  : first >= 0xe0 && first <= 0xef ? 3
+                  : first >= 0xf0 && first <= 0xf4 ? 4
+                                                   : 0;
+    bool  valid = width != 0 && width <= text.count - i;
+    for (usize j = 1; valid && j < width; ++j) {
+        valid = (text.data[i + j] & 0xc0) == 0x80;
+    }
+    if (valid && width >= 3) {
+        u8 second = text.data[i + 1];
+        valid     = !(first == 0xe0 && second < 0xa0) &&
+                    !(first == 0xed && second >= 0xa0) &&
+                    !(first == 0xf0 && second < 0x90) &&
+                    !(first == 0xf4 && second >= 0x90);
+    }
+    if (valid) {
+        sb_append_string(sb, string_from(text.data + i, width));
+        *index += width - 1;
+    } else {
+        sb_format(sb, "\\x%02x", (u32)first);
+    }
+    return true;
+}
+
 internal void format_emit_string_text(StringBuilder* sb, string text)
 {
     for (usize i = 0; i < text.count; ++i) {
+        if (format_emit_string_utf8(sb, text, &i)) {
+            continue;
+        }
+
         switch (text.data[i]) {
         case '\n':
             sb_append_cstr(sb, "\\n");
@@ -686,6 +724,10 @@ internal void format_emit_interpolated_string_text(StringBuilder* sb,
                                                    string         text)
 {
     for (usize i = 0; i < text.count; ++i) {
+        if (format_emit_string_utf8(sb, text, &i)) {
+            continue;
+        }
+
         switch (text.data[i]) {
         case '{':
             sb_append_cstr(sb, "\\{");
@@ -703,6 +745,10 @@ internal void format_emit_interpolated_string_text(StringBuilder* sb,
 internal void format_emit_triple_string_text(StringBuilder* sb, string text)
 {
     for (usize i = 0; i < text.count; ++i) {
+        if (format_emit_string_utf8(sb, text, &i)) {
+            continue;
+        }
+
         if (i + 2 < text.count && text.data[i] == '"' &&
             text.data[i + 1] == '"' && text.data[i + 2] == '"') {
             sb_append_cstr(sb, "\\\"");

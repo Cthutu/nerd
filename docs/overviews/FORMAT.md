@@ -57,6 +57,10 @@ The formatter should be deterministic and idempotent.
 - Wrapped plain strings split at spaces where possible and otherwise at UTF-8
   character boundaries. A complete character may exceed the remaining byte
   width; formatting never inserts quotes inside its encoded bytes.
+- Byte strings retain `\xNN` escapes for invalid UTF-8 bytes, including
+  overlong sequences, surrogates and truncated scalars. Valid Unicode stays
+  readable. This applies to ordinary/C strings, triple strings and interpolated
+  text in both CST and token fallback formatting.
 - String continuation fragments that start on separate source lines remain on
   separate lines, indented one level beyond the first string. This preserves
   intentional row and diagram boundaries while same-line fragments may still
