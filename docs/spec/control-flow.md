@@ -118,6 +118,12 @@ The old `on expression else` and `on expression else?` shorthand is rejected.
 ## Branch Expressions
 
 An `on` branch can be an expression, block, `return`, `break`, or `again`.
+
+Explicit return operands receive the enclosing function's result context before
+any context inherited from the surrounding value-producing expression. Nested
+`on` assignment branches can therefore return errors, optional absence or
+aggregate values of the function's return type while continuing branches yield
+the assignment's type.
 Statement-only branches type as `void`, including a partial nested `on` used as
 the final statement of an outer statement-form branch. Value-producing branches must agree on a
 common expected type. A branch with type `!` exits instead of producing a value,

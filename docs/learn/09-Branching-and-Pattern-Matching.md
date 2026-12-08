@@ -593,6 +593,13 @@ A value-producing `on` must produce a compatible value on every path that
 continues after it. A branch that returns from the enclosing function does
 not need to produce a value for the `on` itself.
 
+The expression after that `return` uses the enclosing function's return type,
+even when the surrounding `on` supplies a different type to an assignment or
+call. For example, an enum-valued `on` inside a function returning `void\string`
+may have a branch `else => return "invalid value"!`. The error belongs to the
+function result, not to the enum being selected. The same rule applies to
+optional `nil` returns and contextual aggregate return values.
+
 Use `else` when the compiler cannot establish complete coverage. Boolean
 matches covering `yes` and `no`, and enum matches covering every variant,
 can omit it. Condition chains require `else` when producing a value. For
