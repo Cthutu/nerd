@@ -5,6 +5,7 @@
 //------------------------------------------------------------------------------
 
 #include <compiler/build/build.h>
+#include <compiler/build/progress.h>
 #include <compiler/error/error.h>
 #include <compiler/modules/modules.h>
 #include <compiler/sema/sema.h>
@@ -28996,6 +28997,9 @@ sema_assign_decl_types(const Lexer* lexer, const Ast* ast, Sema* sema)
             continue;
         }
 
+        if (decl->symbol_handle != U32_MAX) {
+            build_progress_detail(lex_symbol(lexer, decl->symbol_handle));
+        }
         if (decl->type_node_index != sema_no_type() &&
             !sema_resolve_type_node(
                 lexer, ast, sema, decl->type_node_index, &annotated)) {
@@ -29073,6 +29077,7 @@ sema_assign_decl_types(const Lexer* lexer, const Ast* ast, Sema* sema)
         }
     }
 
+    build_progress_detail((string){0});
     return true;
 }
 

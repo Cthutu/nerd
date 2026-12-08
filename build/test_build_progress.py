@@ -2,8 +2,10 @@
 """Transient compiler display: native console/PTY lifecycle and CLI streams."""
 import argparse
 import os
+import re
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -30,7 +32,7 @@ def probe(binary, folder, scenario, extra_env=None, child_command=None):
                                 creationflags=subprocess.CREATE_NEW_CONSOLE,
                                 startupinfo=startup)
         assert result.returncode == 0, (scenario, result.returncode)
-        return report.read_text()
+        return report.read_text(encoding='utf-8')
     import errno
     import fcntl
     import pty
@@ -87,6 +89,7 @@ def main():
             '-Wall', '-Wextra', '-Werror',
             str(ROOT / 'tests/core/build-progress.c'),
             str(ROOT / 'src/compiler/build/progress.c'),
+            str(ROOT / 'src/unicode/unicode.c'),
             *map(str, sorted((ROOT / 'src/core').glob('*.c'))), '-o', str(binary)]
         if os.name != 'nt':
             command += ['-pthread']
@@ -94,8 +97,13 @@ def main():
         for scenario in ('success', 'diagnostic', 'resize'):
             output = probe(binary, folder, scenario)
             assert '[o-o] nerd' in output, (scenario, output)
-            assert 'project/main.n' in output, output
-            assert 'parse 400' in output and '1/2 LLVM modules' in output, output
+            assert 'main.n' in output and 'editor.n' in output, output
+            assert 'layout_文書' in output, output
+            assert '├─' in output and '└─' in output and '文書.n' in output, output
+            assert 'workers 4/4' in output, output
+            for lane in ('W1', 'W2', 'W3', 'W4'):
+                assert lane in output, output
+            assert 'parse 400' in output and '1/2 LLVM' in output, output
             assert 'bad?[2J?module-b.n' in output, output
             if os.name == 'nt':
                 ended = output.split('ended cursor=')[1].split('\n', 1)
@@ -103,6 +111,8 @@ def main():
                 assert '[o-o]' not in ended[1] and 'module-b.n' not in ended[1], ended
                 if scenario == 'diagnostic':
                     assert 'diagnostic must survive' in ended[1], ended
+                colours = int(re.search(r'colours=([0-9a-f]+)', output)[1], 16)
+                assert colours.bit_count() >= 3, colours
             else:
                 assert output.endswith('\r\x1b[J') or scenario == 'diagnostic', output
                 if scenario == 'diagnostic':
@@ -111,11 +121,23 @@ def main():
         for env in ({'NERD_PROGRESS': '0'}, {'CI': '1'}, {'TERM': 'dumb'}):
             assert '[o-o]' not in probe(binary, folder, 'disabled', env)
         assert '[o-o]' not in probe(binary, folder, 'fast')
+        output = probe(binary, folder, 'success', {'NO_COLOR': '1'})
+        if os.name == 'nt':
+            assert all(int(c, 16).bit_count() == 1 for c in re.findall(r'colours=([0-9a-f]+)', output))
+        else:
+            assert '\x1b[35m' not in output and '\x1b[36m' not in output
+        output = probe(binary, folder, 'crowded')
+        assert 'workers 12/12' in output and 'modules hidden' in output, output
+        if os.name == 'nt':
+            first = output.split('parallel cursor=', 1)[1].split('rotated cursor=', 1)[0]
+            second = output.split('rotated cursor=', 1)[1].split('half cursor=', 1)[0]
+            assert set(re.findall(r'worker-\d+.n', first)) != set(re.findall(r'worker-\d+.n', second))
         if os.name != 'nt':
             output = probe(binary, folder, 'interrupt')
             assert output.endswith('\r\x1b[J'), output
         source = folder / 'main.n'
-        source.write_text('main :: fn () { prn("hello") }\n')
+        (folder / 'helper.n').write_text('pub answer :: 42\n')
+        source.write_text('dep :: use helper\nmain :: fn () { prn("hello") }\n')
         env = os.environ.copy()
         env['NERD_LIB_PATH'] = str(ROOT / 'mods')
         tool = folder / ('opt.exe' if os.name == 'nt' else 'opt')
@@ -124,7 +146,14 @@ def main():
             str(ROOT / 'tests/core/progress-tool.c'), '-o', str(tool)], check=True)
         terminal_env = {'NERD_LIB_PATH': str(ROOT / 'mods'),
                         'PATH': str(folder) + os.pathsep + env['PATH']}
-        child_command = [str(compiler), 'build', '--release', '--jobs', '4',
+        # Windows searches beside the executable before PATH. An installed
+        # Nerd may have real LLVM tools there, so stage the identical binary
+        # beside our delayed tool for these deterministic console probes.
+        terminal_compiler = compiler
+        if os.name == 'nt':
+            terminal_compiler = folder / 'nerd.exe'
+            shutil.copy2(compiler, terminal_compiler)
+        child_command = [str(terminal_compiler), 'build', '--release', '--jobs', '4',
                          '-o', str(folder / 'terminal-app'), str(source)]
         for fail in (False, True):
             settings = dict(terminal_env)
@@ -132,6 +161,7 @@ def main():
                 settings['NERD_PROGRESS_TOOL_FAIL'] = '1'
             output = probe(binary, folder, 'compiler', settings, child_command)
             assert '[o-o] nerd' in output and 'optimise (opt)' in output, output
+            assert 'helper.n' in output and 'main.n' in output, output
             if os.name == 'nt':
                 ended = output.split('ended cursor=')[1]
                 assert '[o-o]' not in ended, ended

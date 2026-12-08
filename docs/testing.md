@@ -236,7 +236,8 @@ and structured diagnostics.
 
 `just test --suite progress` checks transient compilation feedback using a
 hidden native Windows console or a POSIX PTY, including cleanup, diagnostics,
-parallel event counts, known totals, sanitised paths, fast/disabled sessions and
+parallel worker lanes, import trees, known totals, Unicode/control-containing
+paths, copied declaration labels, fast/disabled sessions and
 quiet captured CLI output. POSIX also checks signal cleanup; Windows checks
 console-mode restoration and resizing. The renderer probe uses bounded synthetic
 work so it does not depend on compiler or machine speed.

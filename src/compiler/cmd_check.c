@@ -75,7 +75,7 @@ int compiler_cmd_check(const NerdCheckConfig* config)
     };
 
     ProgramInfo program = {0};
-    build_progress_begin(!config->verbose);
+    build_progress_begin(!config->verbose, 1);
     bool ok = front_end_program(source, &options, &timing, &program);
     build_progress_end();
     program_info_done(&program);

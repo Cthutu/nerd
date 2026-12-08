@@ -541,12 +541,20 @@ bounded, copied labels under the core output mutex; they retain no compiler
 arena pointers. HIR/LLVM totals are published only after the module graph is
 known. External tools have activity scopes, not estimated percentages. Counts
 describe successful phase invocations, including any retries or reparses.
+Import discovery publishes the first parent edge before scheduling parser work;
+shared dependencies retain one acyclic display path. A bounded 1024-module table
+retains queued and completed work. Active nodes, ancestors and recent work fill
+the viewport, with rotation and explicit hidden counts when it is crowded.
+Thread-local scope tokens assign reusable concurrent worker lanes, so nested
+scopes do not inflate the worker count. Declaration inference publishes a copied
+name for the active scope and clears it at the end of the pass.
 
 A joinable renderer refreshes at most every 80 ms after a 250 ms delay. All
 compiler workers finish before session teardown. The core output hook clears
 and suspends the display under the same mutex before diagnostics or dumps can
 write. The renderer never invokes core formatting/allocation or compiler code.
-It clips ASCII-safe labels to the current terminal width, leaves cursor
+It sanitises control bytes and directional formatting, preserves valid UTF-8
+filenames and clips whole codepoints using the Unicode cell-width helpers. It leaves cursor
 visibility/input modes alone, restores Windows output mode and clears on normal
 completion or handled interruption. Captured/LSP/test compiler calls do not
 start sessions. `NERD_PROGRESS=0` disables the CLI display.

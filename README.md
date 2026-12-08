@@ -40,13 +40,25 @@ focused runs, and `--network`/`--nexus` for optional integrations. See
 Current architectural contracts live in [the compiler pipeline](docs/compiler-pipeline.md).
 Historical decisions, reviews and measurements remain in Git history.
 
-Long `build`, `check` and `run` compilations show a temporary five-line progress
-panel on an interactive terminal's stderr. Nerd's `[o-o]` glasses accompany
-active files, elapsed time and completed parse/check/HIR/LLVM work. HIR and LLVM
+Long `build`, `check` and `run` compilations show a temporary progress tree
+on an interactive terminal's stderr (up to eleven lines, fitting its height).
+Nerd's `[o-o]` glasses accompany UTF-8 spinners, stage colours, active files,
+elapsed time and completed parse/check/HIR/LLVM work. HIR and LLVM
 bars count modules once the total is known; discovery and external LLVM tools
 show activity without estimating a percentage or finish time. Builds shorter
 than 250 ms do not show the panel. It clears on completion and before diagnostics
 or the program runs, leaving successful compilation quiet.
+
+The tree retains queued and recently completed modules along their first import
+path. Active modules take priority; crowded views rotate active rows and report
+how many modules are hidden. Shared imports appear once, and `⋯` marks collapsed
+ancestry. Type inference also shows the current declaration inside a module.
+`W1`, `W2`, etc. identify concurrent worker lanes, and the header shows active
+workers against the requested ceiling. Use `nerd build --jobs 4 source.n` or
+`--jobs auto` for parallel compilation; the default remains one worker.
+External LLVM tools are explicitly labelled as serial work.
+Stage colours distinguish parsing (cyan), checking (magenta), lowering/tools
+(yellow), LLVM generation (blue), and completed modules (green).
 
 Set `NERD_PROGRESS=0` to disable the panel. Redirected stderr, CI, `TERM=dumb`,
 verbose/profiling output and `--copts` remain free of progress output. `NO_COLOR` disables

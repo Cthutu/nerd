@@ -275,7 +275,7 @@ int compiler_cmd_run(const NerdRunConfig* config)
     Timing             timing    = {0};
     timing_init(&timing);
 
-    build_progress_begin(!config->verbose);
+    build_progress_begin(!config->verbose, 1);
     bool ok = compile(config->source, &artifacts, config->verbose, &timing);
     build_progress_end();
 

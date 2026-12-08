@@ -1,6 +1,7 @@
 // A bounded, allocation-free snapshot of compiler work. Only the renderer
 // writes the panel; compiler workers publish events under the output lock.
 #include <compiler/build/progress.h>
+#include <unicode/unicode.h>
 
 #include <stdio.h>
 #if OS_POSIX
@@ -13,7 +14,8 @@
 #    include <time.h>
 #endif
 
-#define PROGRESS_ROWS 5
+#define PROGRESS_ROWS 11
+#define PROGRESS_MODULES 1024
 #define PROGRESS_TASKS 512
 
 extern Mutex g_output_mutex;
@@ -23,19 +25,33 @@ typedef struct {
     ProgressStage stage;
     TimePoint     started;
     char          action[64];
+    char          detail[96];
     char          path[256];
+    u32           lane, previous, module;
 } ProgressTask;
+typedef struct {
+    u64           key;
+    char          path[512];
+    u32           parent, task;
+    TimePoint     finished;
+    ProgressStage stage;
+    bool          seen, success;
+} ProgressModule;
+internal thread_local u32 progress_current;
 
 internal struct {
     // running changes only outside compiler worker lifetimes.
-    bool          running, stop, suspended, visible, colour;
-    Thread        renderer;
-    Condition     wake;
-    TimePoint     started;
-    ProgressTask  tasks[PROGRESS_TASKS];
-    usize         completed[PROGRESS_STAGE_COUNT];
-    usize         totals[PROGRESS_STAGE_COUNT];
-    ProgressStage stage;
+    bool           running, stop, suspended, visible, colour;
+    Thread         renderer;
+    Condition      wake;
+    TimePoint      started;
+    ProgressTask   tasks[PROGRESS_TASKS];
+    usize          completed[PROGRESS_STAGE_COUNT];
+    usize          totals[PROGRESS_STAGE_COUNT];
+    ProgressStage  stage;
+    ProgressModule modules[PROGRESS_MODULES];
+    u32            module_count, jobs, rows;
+    bool           modules_omitted;
 #if OS_WINDOWS
     HANDLE handle;
     DWORD  old_mode;
@@ -97,7 +113,7 @@ internal void progress_clear(void)
         return;
     }
     // The cursor stays at the panel's origin. Clear its tail as well: terminal
-    // reflow can turn five old rows into more rows after a width reduction.
+    // reflow can turn the old panel into more rows after a width reduction.
     progress_write("\r\033[J");
     progress.visible = false;
 }
@@ -111,54 +127,195 @@ internal void progress_suspend(void)
 
 internal u32 progress_width(void)
 {
+    u32 width, height;
 #if OS_WINDOWS
     CONSOLE_SCREEN_BUFFER_INFO info;
-    if (!GetConsoleScreenBufferInfo(progress.handle, &info) ||
-        info.srWindow.Bottom - info.srWindow.Top < PROGRESS_ROWS + 1) {
+    if (!GetConsoleScreenBufferInfo(progress.handle, &info)) {
         return 0;
     }
-    return (u32)(info.srWindow.Right - info.srWindow.Left + 1);
+    width  = (u32)(info.srWindow.Right - info.srWindow.Left + 1);
+    height = (u32)(info.srWindow.Bottom - info.srWindow.Top + 1);
 #else
     struct winsize size = {0};
-    if (ioctl(STDERR_FILENO, TIOCGWINSZ, &size) ||
-        size.ws_row < PROGRESS_ROWS + 2) {
+    if (ioctl(STDERR_FILENO, TIOCGWINSZ, &size)) {
         return 0;
     }
-    return size.ws_col;
+    width  = size.ws_col;
+    height = size.ws_row;
 #endif
+    if (height < 7) {
+        return 0;
+    }
+    progress.rows = height - 2 < PROGRESS_ROWS ? height - 2 : PROGRESS_ROWS;
+    return width;
 }
 
-// ASCII labels are deliberately cell-safe, including hostile filenames,
-// control bytes, invalid UTF-8 and terminals with ambiguous character widths.
+// Keep complete UTF-8 scalars and terminal cell widths. Strip control and
+// directional formatting characters so filenames cannot move or spoof the UI.
 internal void progress_copy(char* dest, usize capacity, string source)
 {
-    usize length = source.count < capacity - 1 ? source.count : capacity - 1;
-    usize offset = source.count - length;
-    for (usize i = 0; i < length; ++i) {
-        u8 c    = source.data[offset + i];
-        dest[i] = c >= 32 && c < 127 ? (char)c : '?';
-    }
-    dest[length] = 0;
-    if (offset && length >= 3) {
+    usize offset = 0, used = 0;
+    if (source.count >= capacity) {
+        offset = source.count - capacity + 4;
+        while (offset < source.count && (source.data[offset] & 0xc0) == 0x80) {
+            ++offset;
+        }
         memcpy(dest, "...", 3);
+        used = 3;
     }
+    while (offset < source.count) {
+        usize bytes;
+        unicode_utf8_char_cell_width(
+            (string){source.data + offset, source.count - offset}, &bytes);
+        u32 cp = source.data[offset];
+        if (bytes > 1) {
+            cp &= (1u << (7 - bytes)) - 1;
+            for (usize j = 1; j < bytes; ++j) {
+                cp = (cp << 6) | (source.data[offset + j] & 63);
+            }
+        }
+        bool unsafe =
+            (bytes == 1 && cp >= 128) || cp < 32 || (cp >= 127 && cp < 160) ||
+            (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) ||
+            (cp >= 0x200b && cp <= 0x200f);
+        usize count = unsafe ? 1 : bytes;
+        if (used + count >= capacity) {
+            break;
+        }
+        if (unsafe) {
+            dest[used++] = '?';
+        } else {
+            memcpy(dest + used, source.data + offset, bytes);
+            used += bytes;
+        }
+        offset += bytes;
+    }
+    dest[used] = 0;
 }
 
-internal void progress_line(char* line, u32 width, bool accent)
+internal u32 progress_module(string path)
 {
-    usize length = strlen(line);
-    if (length >= width) {
-        line[width - 1] = 0;
+    if (!path.count) {
+        return U32_MAX;
     }
+    u64 key = 14695981039346656037ull;
+    for (usize i = 0; i < path.count; ++i) {
+        u8 c = path.data[i] == '\\' ? '/' : path.data[i];
+#if OS_WINDOWS
+        if (c >= 'A' && c <= 'Z') {
+            c += 'a' - 'A';
+        }
+#endif
+        key = (key ^ c) * 1099511628211ull;
+    }
+    for (u32 i = 0; i < progress.module_count; ++i) {
+        if (progress.modules[i].key == key) {
+            return i;
+        }
+    }
+    if (progress.module_count == PROGRESS_MODULES) {
+        progress.modules_omitted = true;
+        return U32_MAX;
+    }
+    u32             index  = progress.module_count++;
+    ProgressModule* module = &progress.modules[index];
+    module->key            = key;
+    module->parent         = U32_MAX;
+    module->finished       = time_now();
+    progress_copy(module->path, sizeof(module->path), path);
+    return index;
+}
+
+internal cstr progress_colour(ProgressStage stage)
+{
+    return stage == PROGRESS_CHECK   ? "\033[35m"
+           : stage == PROGRESS_HIR   ? "\033[33m"
+           : stage == PROGRESS_LLVM  ? "\033[34m"
+           : stage == PROGRESS_OTHER ? "\033[33m"
+                                     : "\033[36m";
+}
+
+internal void progress_line(char* line, u32 width, cstr colour)
+{
+    usize bytes = strlen(line), offset = 0, cells = 0;
+    while (offset < bytes) {
+        usize consumed;
+        usize size = unicode_utf8_char_cell_width(
+            (string){(u8*)line + offset, bytes - offset}, &consumed);
+        if (cells + size >= width) {
+            break;
+        }
+        offset += consumed;
+        cells += size;
+    }
+    line[offset] = 0;
     progress_write("\r\033[2K");
-    if (accent && progress.colour) {
-        progress_write("\033[36m");
+    if (progress.colour) {
+        progress_write(colour);
     }
     progress_write(line);
-    if (accent && progress.colour) {
+    if (progress.colour) {
         progress_write("\033[0m");
     }
     progress_write("\n");
+}
+
+internal cstr progress_name(cstr path)
+{
+    cstr name     = path;
+    cstr previous = path;
+    for (cstr p = path; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            previous = name;
+            name     = p + 1;
+        }
+    }
+    return strcmp(name, "mod.n") == 0 ? previous : name;
+}
+
+// Traverse the first-import tree, retaining only selected rows. Omitted
+// ancestors are explicitly marked with an ellipsis in the resulting view.
+internal void progress_tree_order(u32         parent,
+                                  u32         depth,
+                                  bool        gap,
+                                  const bool* selected,
+                                  u32*        order,
+                                  u32*        depths,
+                                  bool*       gaps,
+                                  u32*        count)
+{
+    for (u32 i = 0; i < progress.module_count; ++i) {
+        if (progress.modules[i].parent != parent) {
+            continue;
+        }
+        if (selected[i]) {
+            order[*count]    = i;
+            depths[*count]   = depth;
+            gaps[(*count)++] = gap;
+        }
+        progress_tree_order(i,
+                            depth + selected[i],
+                            !selected[i],
+                            selected,
+                            order,
+                            depths,
+                            gaps,
+                            count);
+    }
+}
+
+internal bool
+progress_later_sibling(u32 row, u32 depth, u32 count, const u32* depths)
+{
+    for (u32 i = row + 1; i < count; ++i) {
+        if (depths[i] < depth) {
+            return false;
+        }
+        if (depths[i] == depth) {
+            return true;
+        }
+    }
+    return false;
 }
 
 internal void progress_draw(void)
@@ -174,96 +331,196 @@ internal void progress_draw(void)
     progress_clear();
     TimePoint now    = time_now();
     u64 milliseconds = time_duration_to_ms(time_elapsed(progress.started, now));
-    usize active     = 0;
-    for (usize i = 0; i < PROGRESS_TASKS; ++i) {
-        active += progress.tasks[i].active;
+    cstr  frames[]   = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+    cstr  spinner    = frames[(milliseconds / 100) % 10];
+    bool  lanes[PROGRESS_TASKS] = {0};
+    usize active                = 0;
+    u32   tool                  = U32_MAX;
+    for (u32 i = 0; i < PROGRESS_TASKS; ++i) {
+        if (progress.tasks[i].active) {
+            lanes[progress.tasks[i].lane] = true;
+            if (progress.tasks[i].stage == PROGRESS_OTHER) {
+                tool = i;
+            }
+        }
     }
-    char line[1024];
+    for (u32 i = 0; i < PROGRESS_TASKS; ++i) {
+        active += lanes[i];
+    }
+    char line[2048];
     snprintf(line,
              sizeof(line),
-             " [o-o] nerd  %c  %.1fs  |  %zu active",
-             "|/-\\"[(milliseconds / 100) % 4],
+             " [o-o] nerd  %s  %.1fs  │  workers %zu/%u",
+             spinner,
              milliseconds / 1000.0,
-             active);
-    progress_line(line, width, true);
-
+             active,
+             progress.jobs);
+    progress_line(line, width, "\033[1;36m");
     snprintf(line,
              sizeof(line),
-             " done  parse %zu  check %zu  HIR %zu  LLVM %zu",
+             " ✓ parse %zu  check %zu  HIR %zu  LLVM %zu",
              progress.completed[PROGRESS_PARSE],
              progress.completed[PROGRESS_CHECK],
              progress.completed[PROGRESS_HIR],
              progress.completed[PROGRESS_LLVM]);
-    progress_line(line, width, false);
+    progress_line(line, width, "\033[32m");
 
-    // The newest tasks are the most specific when import checks nest.
-    usize chosen[2] = {PROGRESS_TASKS, PROGRESS_TASKS};
-    for (usize i = 0; i < PROGRESS_TASKS; ++i) {
-        if (!progress.tasks[i].active) {
+    u32  budget                     = progress.rows - 3 - (tool != U32_MAX);
+    bool selected[PROGRESS_MODULES] = {0};
+    u32  chosen                     = 0;
+    if (progress.module_count) {
+        selected[0] = true;
+        ++chosen;
+    }
+    // Rotate crowded active sets so no worker is permanently hidden.
+    u32 active_modules[PROGRESS_MODULES], active_count = 0;
+    for (u32 i = 0; i < progress.module_count; ++i) {
+        if (progress.modules[i].task) {
+            active_modules[active_count++] = i;
+        }
+    }
+    u32 pivot = active_count ? (u32)(milliseconds / 2000) % active_count : 0;
+    for (u32 n = 0; n < active_count && chosen < budget; ++n) {
+        u32 i = active_modules[(pivot + n) % active_count];
+        if (!selected[i]) {
+            selected[i] = true;
+            ++chosen;
+        }
+    }
+    for (u32 i = 0; i < progress.module_count && chosen < budget; ++i) {
+        if (!selected[i]) {
             continue;
         }
-        if (chosen[0] == PROGRESS_TASKS ||
-            progress.tasks[i].started >= progress.tasks[chosen[0]].started) {
-            chosen[1] = chosen[0];
-            chosen[0] = i;
-        } else if (chosen[1] == PROGRESS_TASKS ||
-                   progress.tasks[i].started >=
-                       progress.tasks[chosen[1]].started) {
-            chosen[1] = i;
+        for (u32 parent = progress.modules[i].parent;
+             parent != U32_MAX && chosen < budget;
+             parent = progress.modules[parent].parent) {
+            if (!selected[parent]) {
+                selected[parent] = true;
+                ++chosen;
+            }
         }
     }
-    for (usize row = 0; row < 2; ++row) {
-        if (chosen[row] == PROGRESS_TASKS) {
-            snprintf(line,
-                     sizeof(line),
-                     "%s",
-                     row == 0 ? " preparing next stage" : "");
-        } else {
-            ProgressTask* task   = &progress.tasks[chosen[row]];
-            // Keep the tail of long paths visible instead of clipping the
-            // filename.
-            usize         budget = width > strlen(task->action) + 14
-                                       ? width - strlen(task->action) - 14
-                                       : 8;
-            char          path[256];
-            progress_copy(path,
-                          budget < sizeof(path) ? budget : sizeof(path),
-                          s(task->path));
-            snprintf(line,
-                     sizeof(line),
-                     " > %s  %s  %.1fs",
-                     task->action,
-                     path,
-                     time_secs(time_elapsed(task->started, now)));
+    while (chosen < budget) {
+        u32 recent = U32_MAX;
+        for (u32 i = 0; i < progress.module_count; ++i) {
+            if (!selected[i] &&
+                (recent == U32_MAX || progress.modules[i].finished >
+                                          progress.modules[recent].finished)) {
+                recent = i;
+            }
         }
-        progress_line(line, width, false);
+        if (recent == U32_MAX) {
+            break;
+        }
+        selected[recent] = true;
+        ++chosen;
     }
-    usize total = progress.totals[progress.stage];
-    usize done  = progress.completed[progress.stage];
-    char  bar[21];
-    for (usize i = 0; i < 20; ++i) {
-        bar[i] =
-            total ? (i < (done > total ? total : done) * 20 / total ? '=' : '.')
-                  : (i == (milliseconds / 100) % 20 ? '>' : '.');
+    u32  order[PROGRESS_ROWS], depths[PROGRESS_ROWS], count = 0;
+    bool gaps[PROGRESS_ROWS];
+    progress_tree_order(
+        U32_MAX, 0, false, selected, order, depths, gaps, &count);
+    for (u32 row = 0; row < budget; ++row) {
+        cstr colour = "\033[2m";
+        line[0]     = 0;
+        if (row < count) {
+            ProgressModule* module      = &progress.modules[order[row]];
+            char            prefix[128] = " ";
+            for (u32 d = 1; d < depths[row]; ++d) {
+                strcat(prefix,
+                       progress_later_sibling(row, d, count, depths) ? "│  "
+                                                                     : "   ");
+            }
+            if (depths[row]) {
+                strcat(prefix,
+                       progress_later_sibling(row, depths[row], count, depths)
+                           ? "├─ "
+                           : "└─ ");
+            }
+            if (gaps[row]) {
+                strcat(prefix, "⋯ ");
+            }
+            cstr name = progress_name(module->path);
+            if (module->task) {
+                ProgressTask* task = &progress.tasks[module->task - 1];
+                snprintf(line,
+                         sizeof(line),
+                         "%s%s %s  %s · W%u · %.1fs%s%s",
+                         prefix,
+                         spinner,
+                         name,
+                         task->action,
+                         task->lane + 1,
+                         time_secs(time_elapsed(task->started, now)),
+                         task->detail[0] ? " · " : "",
+                         task->detail);
+                colour = progress_colour(task->stage);
+            } else {
+                cstr states[] = {"scanned",
+                                 "parsed",
+                                 "checked",
+                                 "HIR ready",
+                                 "LLVM ready",
+                                 "done"};
+                snprintf(line,
+                         sizeof(line),
+                         "%s%s %s  %s",
+                         prefix,
+                         !module->seen     ? "○"
+                         : module->success ? "✓"
+                                           : "×",
+                         name,
+                         !module->seen     ? "queued"
+                         : module->success ? states[module->stage]
+                                           : "failed");
+                if (module->seen) {
+                    colour = module->success ? "\033[32m" : "\033[31m";
+                }
+            }
+        }
+        progress_line(line, width, colour);
     }
-    bar[20] = 0;
-    if (total) {
+    if (tool != U32_MAX) {
+        ProgressTask* task = &progress.tasks[tool];
         snprintf(line,
                  sizeof(line),
-                 " [%s] %zu/%zu %s modules",
-                 bar,
+                 " %s %s  %.1fs · serial tool",
+                 spinner,
+                 task->action,
+                 time_secs(time_elapsed(task->started, now)));
+        progress_line(line, width, "\033[33m");
+    }
+    usize total    = progress.totals[progress.stage],
+          done     = progress.completed[progress.stage];
+    char  bar[128] = "";
+    for (usize i = 0; i < 20; ++i) {
+        bool fill = total ? i < (done > total ? total : done) * 20 / total
+                          : i == (milliseconds / 100) % 20;
+        strcat(bar, fill ? "█" : "░");
+    }
+    char status[128];
+    if (total) {
+        snprintf(status,
+                 sizeof(status),
+                 "%zu/%zu %s",
                  done,
                  total,
                  progress.stage == PROGRESS_HIR ? "HIR" : "LLVM");
     } else {
-        snprintf(line,
-                 sizeof(line),
-                 " [%s] working%s",
-                 bar,
-                 active > 2 ? " (more tasks active)" : "");
+        snprintf(status,
+                 sizeof(status),
+                 "%s",
+                 tool != U32_MAX ? "working" : "modules");
     }
-    progress_line(line, width, true);
-    progress_write("\r\033[5A");
+    snprintf(line,
+             sizeof(line),
+             " %s  %s · %u%s modules hidden",
+             bar,
+             status,
+             progress.module_count - chosen,
+             progress.modules_omitted ? "+" : "");
+    progress_line(line, width, "\033[36m");
+    snprintf(line, sizeof(line), "\r\033[%uA", progress.rows);
+    progress_write(line);
     progress.visible = true;
 }
 
@@ -308,7 +565,7 @@ internal void progress_render(void* argument)
     }
 }
 
-void build_progress_begin(bool enabled)
+void build_progress_begin(bool enabled, u32 jobs)
 {
     cstr setting = getenv("NERD_PROGRESS");
     cstr term    = getenv("TERM");
@@ -318,7 +575,9 @@ void build_progress_begin(bool enabled)
         (term && strcmp(term, "dumb") == 0)) {
         return;
     }
-    progress = (typeof(progress)){0};
+    progress         = (typeof(progress)){0};
+    progress.jobs    = jobs ? jobs : 1;
+    progress_current = 0;
 #if OS_WINDOWS
     progress.handle = GetStdHandle(STD_ERROR_HANDLE);
     if (!GetConsoleMode(progress.handle, &progress.old_mode)) {
@@ -398,10 +657,30 @@ u32 build_progress_task(ProgressStage stage, cstr action, string path)
     u32 token = 0;
     for (u32 i = 0; i < PROGRESS_TASKS; ++i) {
         if (!progress.tasks[i].active) {
-            ProgressTask* task = &progress.tasks[i];
-            task->active       = true;
-            task->stage        = stage;
-            task->started      = time_now();
+            ProgressTask* task         = &progress.tasks[i];
+            task->active               = true;
+            task->detail[0]            = 0;
+            task->previous             = progress_current;
+            bool lanes[PROGRESS_TASKS] = {0};
+            for (u32 j = 0; j < PROGRESS_TASKS; ++j) {
+                if (j != i && progress.tasks[j].active) {
+                    lanes[progress.tasks[j].lane] = true;
+                }
+            }
+            task->lane =
+                task->previous ? progress.tasks[task->previous - 1].lane : 0;
+            while (!task->previous && task->lane + 1 < PROGRESS_TASKS &&
+                   lanes[task->lane]) {
+                ++task->lane;
+            }
+            task->module =
+                stage == PROGRESS_OTHER ? U32_MAX : progress_module(path);
+            if (task->module != U32_MAX) {
+                progress.modules[task->module].task = i + 1;
+            }
+            progress_current = i + 1;
+            task->stage      = stage;
+            task->started    = time_now();
             progress_copy(task->action, sizeof(task->action), s(action));
             progress_copy(task->path, sizeof(task->path), path);
             progress.stage = stage;
@@ -421,7 +700,22 @@ void build_progress_complete(u32 token, bool success)
     mutex_lock(&g_output_mutex);
     ProgressTask* task = &progress.tasks[token - 1];
     progress.completed[task->stage] += success;
-    task->active = false;
+    task->active     = false;
+    progress_current = task->previous;
+    if (task->module != U32_MAX) {
+        ProgressModule* module = &progress.modules[task->module];
+        module->task           = 0;
+        module->finished       = time_now();
+        module->stage          = task->stage;
+        module->seen           = true;
+        module->success        = success;
+        for (u32 i = 0; i < PROGRESS_TASKS; ++i) {
+            if (progress.tasks[i].active &&
+                progress.tasks[i].module == task->module) {
+                module->task = i + 1;
+            }
+        }
+    }
     mutex_unlock(&g_output_mutex);
 }
 
@@ -432,5 +726,39 @@ void build_progress_total(ProgressStage stage, usize total)
     }
     mutex_lock(&g_output_mutex);
     progress.totals[stage] = total;
+    mutex_unlock(&g_output_mutex);
+}
+
+void build_progress_dependency(string importer, string imported)
+{
+    if (!progress.running) {
+        return;
+    }
+    mutex_lock(&g_output_mutex);
+    u32 parent = progress_module(importer), child = progress_module(imported);
+    if (parent != U32_MAX && child != U32_MAX && child != 0 &&
+        parent != child && progress.modules[child].parent == U32_MAX) {
+        bool cycle = false;
+        for (u32 i = parent; i != U32_MAX; i = progress.modules[i].parent) {
+            if (i == child) {
+                cycle = true;
+                break;
+            }
+        }
+        if (!cycle) {
+            progress.modules[child].parent = parent;
+        }
+    }
+    mutex_unlock(&g_output_mutex);
+}
+
+void build_progress_detail(string detail)
+{
+    if (!progress.running || !progress_current) {
+        return;
+    }
+    mutex_lock(&g_output_mutex);
+    ProgressTask* task = &progress.tasks[progress_current - 1];
+    progress_copy(task->detail, sizeof(task->detail), detail);
     mutex_unlock(&g_output_mutex);
 }

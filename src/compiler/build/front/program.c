@@ -1168,6 +1168,10 @@ internal void program_prefetch_imports(ProgramInfo*           program,
                                 ast,
                                 &ast->module_paths[node->a],
                                 &resolved);
+        if (status == MRS_Found) {
+            build_progress_dependency(lexer->source.source_path,
+                                      s(resolved.resolved_path));
+        }
         if (status == MRS_Found &&
             program_find_module_by_path(program, resolved.resolved_path) ==
                 U32_MAX &&
@@ -1633,6 +1637,8 @@ internal bool program_load_implicit_core(ProgramInfo*           program,
         return true;
     }
 
+    build_progress_dependency(current_source.source_path,
+                              s(resolved.resolved_path));
     bool ok = program_load_module_by_path(program,
                                           options,
                                           timing,
@@ -1726,7 +1732,9 @@ program_collect_module_dependencies(ProgramInfo*           program,
         }
 
         string qualified_name = s(resolved.qualified_name);
-        bool   ok             = program_load_module_by_path(
+        build_progress_dependency(lexer->source.source_path,
+                                  s(resolved.resolved_path));
+        bool ok = program_load_module_by_path(
             program, options, timing, qualified_name, resolved.resolved_path);
         u32 loaded_index =
             program_find_module_by_path(program, resolved.resolved_path);

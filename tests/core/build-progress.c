@@ -7,6 +7,8 @@
 internal FILE*       report;
 internal atomic_bool command_done;
 internal int         command_result;
+internal atomic_uint workers_ready;
+internal atomic_bool workers_release;
 
 internal void run_command(void* argument)
 {
@@ -22,17 +24,28 @@ internal void snapshot(cstr label)
     HANDLE                     console = GetStdHandle(STD_ERROR_HANDLE);
     CONSOLE_SCREEN_BUFFER_INFO info;
     assert(GetConsoleScreenBufferInfo(console, &info));
-    char  text[4096] = {0};
-    DWORD read       = 0;
-    assert(ReadConsoleOutputCharacterA(
-        console, text, sizeof(text) - 1, (COORD){0, 0}, &read));
+    WCHAR cells[4096] = {0};
+    char  text[16384] = {0};
+    DWORD read        = 0;
+    assert(ReadConsoleOutputCharacterW(
+        console, cells, 4095, (COORD){0, 0}, &read));
+    int bytes = WideCharToMultiByte(
+        CP_UTF8, 0, cells, (int)read, text, sizeof(text), NULL, NULL);
     fprintf(report,
             "%s cursor=%d,%d\n%.*s\n",
             label,
             info.dwCursorPosition.X,
             info.dwCursorPosition.Y,
-            (int)read,
+            bytes,
             text);
+    WORD attributes[4096];
+    assert(ReadConsoleOutputAttribute(
+        console, attributes, 4096, (COORD){0, 0}, &read));
+    unsigned colours = 0;
+    for (DWORD i = 0; i < read; ++i) {
+        colours |= 1u << (attributes[i] & 15);
+    }
+    fprintf(report, "colours=%04x\n", colours);
     fflush(report);
 #else
     UNUSED(label);
@@ -41,9 +54,14 @@ internal void snapshot(cstr label)
 
 internal void worker(void* argument)
 {
-    UNUSED(argument);
-    for (u32 i = 0; i < 100; ++i) {
-        u32 token = build_progress_task(PROGRESS_PARSE, "parse", s("worker.n"));
+    u32 token = build_progress_task(PROGRESS_PARSE, "parse", s(argument));
+    atomic_fetch_add(&workers_ready, 1);
+    while (!atomic_load(&workers_release)) {
+        time_sleep_ms(1);
+    }
+    build_progress_complete(token, true);
+    for (u32 i = 0; i < 99; ++i) {
+        token = build_progress_task(PROGRESS_PARSE, "parse", s(argument));
         build_progress_complete(token, true);
     }
 }
@@ -84,9 +102,17 @@ int run(int argc, char** argv)
         fclose(report);
         return 0;
     }
-    build_progress_begin(true);
+    u32 worker_count = strcmp(argv[1], "crowded") == 0 ? 12 : 4;
+    build_progress_begin(true, worker_count);
+    build_progress_dependency(s("project/main.n"), s("project/editor.n"));
+    build_progress_dependency(s("project/editor.n"), s("project/文書.n"));
+    build_progress_dependency(s("project/文書.n"),
+                              s("project/main.n")); // Never form a cycle.
     u32 token =
-        build_progress_task(PROGRESS_CHECK, "check", s("project/main.n"));
+        build_progress_task(PROGRESS_CHECK, "check", s("project/editor.n"));
+    char detail[] = "layout_文書";
+    build_progress_detail(s(detail));
+    memset(detail, 'x', sizeof(detail) - 1); // The renderer must own its copy.
     if (strcmp(argv[1], "fast") == 0) {
         build_progress_complete(token, true);
         build_progress_end();
@@ -100,14 +126,31 @@ int run(int argc, char** argv)
         time_sleep_ms(10000);
         return 2;
     }
-    Thread workers[4] = {0};
-    for (usize i = 0; i < 4; ++i) {
-        assert(thread_start(&workers[i], worker, NULL));
+    build_progress_complete(token, true);
+    Thread workers[12] = {0};
+    char   paths[12][64];
+    for (u32 i = 0; i < worker_count; ++i) {
+        if (i == 0) {
+            snprintf(paths[i], sizeof(paths[i]), "project/文書.n");
+        } else {
+            snprintf(paths[i], sizeof(paths[i]), "project/worker-%02u.n", i);
+        }
+        build_progress_dependency(s("project/editor.n"), s(paths[i]));
+        assert(thread_start(&workers[i], worker, (void*)paths[i]));
     }
-    for (usize i = 0; i < 4; ++i) {
+    while (atomic_load(&workers_ready) != worker_count) {
+        time_sleep_ms(1);
+    }
+    time_sleep_ms(160);
+    snapshot("parallel");
+    if (worker_count > 4) {
+        time_sleep_ms(2200);
+        snapshot("rotated");
+    }
+    atomic_store(&workers_release, true);
+    for (usize i = 0; i < worker_count; ++i) {
         assert(thread_join(&workers[i]));
     }
-    build_progress_complete(token, true);
     build_progress_total(PROGRESS_LLVM, 2);
     token = build_progress_task(PROGRESS_LLVM, "emit LLVM", s("module-a.n"));
     build_progress_complete(token, true);
@@ -138,7 +181,7 @@ int run(int argc, char** argv)
     assert(mode == original_mode);
 #endif
     // Repeated sessions must reset the counts, hook and renderer lifetime.
-    build_progress_begin(true);
+    build_progress_begin(true, 4);
     build_progress_end();
     fclose(report);
     return 0;

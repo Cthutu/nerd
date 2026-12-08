@@ -154,7 +154,8 @@ int compiler_cmd_build(const NerdBuildConfig* config)
 
     Timing timing = {0};
     timing_init(&timing);
-    build_progress_begin(!config->verbose && !config->print_c_options);
+    build_progress_begin(!config->verbose && !config->print_c_options,
+                         config->jobs);
     bool ok = compile(config->source,
                       &artifacts,
                       config->verbose && !config->print_c_options,
