@@ -449,3 +449,6 @@ fresh shell input. A delayed report after reporting is disabled exercises the
 in-flight case; continuous reports verify bounded shutdown. Each case checks
 saved terminal attributes and reporting/alternate-screen teardown. The default
 gate includes this stage for both compiler profiles.
+
+The build-progress gate also compiles the renderer alone under strict C23,
+without global POSIX/GNU feature macros, matching the normal Linux build.

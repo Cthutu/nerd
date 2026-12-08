@@ -1,3 +1,8 @@
+// Expose POSIX signal and clock APIs before core includes system headers.
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#    define _POSIX_C_SOURCE 200809L
+#endif
+
 // A bounded, allocation-free snapshot of compiler work. Only the renderer
 // writes the panel; compiler workers publish events under the output lock.
 #include <compiler/build/progress.h>

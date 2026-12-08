@@ -83,6 +83,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix='nerd-progress-') as directory:
         folder = Path(directory)
         binary = folder / ('progress.exe' if os.name == 'nt' else 'progress')
+        # Match the normal build's strict C23 environment: the linked probe's
+        # global _GNU_SOURCE must not hide missing feature macros in this file.
+        if os.name != 'nt':
+            subprocess.run(shlex.split(os.environ.get('CC', 'clang')) + [
+                '-std=c23', '-Wall', '-Wextra', '-Werror',
+                '-I' + str(ROOT / 'src'), '-c',
+                str(ROOT / 'src/compiler/build/progress.c'),
+                '-o', str(folder / 'progress.o')], check=True, cwd=ROOT)
         command = shlex.split(os.environ.get('CC', 'clang')) + [
             '-std=c23', '-D_GNU_SOURCE', '-D_CRT_SECURE_NO_WARNINGS',
             '-I' + str(ROOT / 'src'), '-O1',
