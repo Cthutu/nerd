@@ -3366,8 +3366,14 @@ format_emit_string_literal(StringBuilder* sb, string text, bool is_c_string)
             sb_append_char(sb, '+');
         }
         sb_append_char(sb, '"');
-        format_emit_string_text(sb,
-                                string_from(text.data + start, end - start));
+        string fragment = string_from(text.data + start, end - start);
+        // +"..." continues using interpolation syntax, even after a plain
+        // literal. Keep literal braces from becoming expressions when wrapped.
+        if (start > 0) {
+            format_emit_interpolated_string_text(sb, fragment);
+        } else {
+            format_emit_string_text(sb, fragment);
+        }
         sb_append_char(sb, '"');
 
         start = end;

@@ -57,6 +57,9 @@ The formatter should be deterministic and idempotent.
 - Wrapped plain strings split at spaces where possible and otherwise at UTF-8
   character boundaries. A complete character may exceed the remaining byte
   width; formatting never inserts quotes inside its encoded bytes.
+- Wrapped plain-string continuations escape literal braces: `+"..."` uses
+  interpolation syntax, so wrapping must not turn JSON or other brace text into
+  expressions. Formatting preserves the string value and remains idempotent.
 - Byte strings retain `\xNN` escapes for invalid UTF-8 bytes, including
   overlong sequences, surrogates and truncated scalars. Valid Unicode stays
   readable. This applies to ordinary/C strings, triple strings and interpolated
