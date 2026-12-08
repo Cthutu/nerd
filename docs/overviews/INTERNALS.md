@@ -94,6 +94,12 @@ recursively lowers the selected payload type; a result containing an optional
 constructs both layers, including a successful absent optional for `nil`.
 `nested-optional-result.t` covers returns, forwarding and local construction.
 
+Value-producing `on` inference gives definitely-returning branches the enclosing
+function's return context, independently of the surrounding expression's expected
+type. Continuing branches retain the expression context. This keeps error
+injection, optional absence and aggregate literals correctly typed in nested
+assignment branches; `nested-return-context.t` exercises the separate contexts.
+
 The usage-constraint table also records result types for empty contextual casts.
 Local aliases, arithmetic and tuple projections share those constraints without
 propagating them into the cast operand. Known imported function signatures

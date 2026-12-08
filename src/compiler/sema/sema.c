@@ -26814,8 +26814,9 @@ validate_type:
                 u32  current_expected          = expected_type;
                 bool branch_definitely_returns = sema_node_definitely_returns(
                     ast, sema, branch->expr_node_index);
-                if (current_expected == sema_no_type() &&
-                    branch_definitely_returns) {
+                // Returning branches exit the function; the surrounding
+                // expression's expected type applies only to continuing paths.
+                if (branch_definitely_returns) {
                     current_expected =
                         sema_enclosing_function_return_type(sema, node_index);
                 }
