@@ -40,6 +40,18 @@ focused runs, and `--network`/`--nexus` for optional integrations. See
 Current architectural contracts live in [the compiler pipeline](docs/compiler-pipeline.md).
 Historical decisions, reviews and measurements remain in Git history.
 
+Long `build`, `check` and `run` compilations show a temporary five-line progress
+panel on an interactive terminal's stderr. Nerd's `[o-o]` glasses accompany
+active files, elapsed time and completed parse/check/HIR/LLVM work. HIR and LLVM
+bars count modules once the total is known; discovery and external LLVM tools
+show activity without estimating a percentage or finish time. Builds shorter
+than 250 ms do not show the panel. It clears on completion and before diagnostics
+or the program runs, leaving successful compilation quiet.
+
+Set `NERD_PROGRESS=0` to disable the panel. Redirected stderr, CI, `TERM=dumb`,
+verbose/profiling output and `--copts` remain free of progress output. `NO_COLOR` disables
+the panel's colour. Narrow terminals below 40 columns suppress the panel.
+
 ## Repository Scope
 
 Keep source code (`src`, `data`, `syntax`), build/development configuration

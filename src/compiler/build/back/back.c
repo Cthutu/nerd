@@ -23,6 +23,7 @@
 #include <compiler/build/back/llvm_runtime.h>
 #include <compiler/build/back/llvm_text.h>
 #include <compiler/build/front/front.h>
+#include <compiler/build/progress.h>
 #include <compiler/cgen/cgen.h>
 #include <compiler/error/error.h>
 #include <compiler/llvm/llvm.h>
@@ -815,8 +816,10 @@ typedef struct {
 
 internal bool back_end_render_llvm_task(void* argument, usize index)
 {
-    BackEndLlvmRenderBatch*  batch  = argument;
-    const FrontEndState*     front  = &batch->program->modules[index].front_end;
+    BackEndLlvmRenderBatch* batch = argument;
+    const FrontEndState*    front = &batch->program->modules[index].front_end;
+    u32                     progress_token = build_progress_task(
+        PROGRESS_LLVM, "emit LLVM", front->lexer.source.source_path);
     BackEndLlvmModuleResult* result = &batch->results[index];
     if (batch->profile_batch) {
         result->task_started = time_now();
@@ -844,6 +847,7 @@ internal bool back_end_render_llvm_task(void* argument, usize index)
         result->sidecar_metrics = timing_probe_finish(probe);
     }
     error_context_select(previous);
+    build_progress_complete(progress_token, true);
     if (batch->profile_batch) {
         result->task_finished = time_now();
     }
@@ -856,6 +860,7 @@ internal bool back_end_render_llvm_modules(Arena*                    arena,
                                            BackEndLlvmModules*       out)
 {
     u32 module_count = (u32)array_count(program->modules);
+    build_progress_total(PROGRESS_LLVM, module_count);
     // Freeze result slots before rendering. Each arena owns only its module's
     // output, while paths and combined text belong to the coordinator arena.
     array_requires_capacity(out->results, module_count);
@@ -1002,9 +1007,8 @@ internal bool back_end_render_llvm_modules(Arena*                    arena,
 // without publishing diagnostics until the runtime policy has been decided.
 internal ShellResult back_end_capture_tool(Arena* arena, string command)
 {
-    TimingProbe probe  = timing_probe_begin();
-    ShellResult result = shell_capture(back_end_cstr(arena, command), arena);
-    usize       end    = 0;
+    TimingProbe probe = timing_probe_begin();
+    usize       end   = 0;
     while (end < command.count && command.data[end] != ' ') {
         ++end;
     }
@@ -1012,6 +1016,15 @@ internal ShellResult back_end_capture_tool(Arena* arena, string command)
     char  tool[32] = {0};
     usize count    = end < sizeof(tool) - 1 ? end : sizeof(tool) - 1;
     memcpy(tool, command.data, count);
+    cstr action =
+        strcmp(tool, "opt") == 0   ? "optimise (opt)"
+        : strcmp(tool, "llc") == 0 ? "generate object (llc)"
+        : (strcmp(tool, "llvm-ar") == 0 || strcmp(tool, "llvm-lib") == 0)
+            ? "archive"
+            : "link";
+    u32 progress_token = build_progress_task(PROGRESS_OTHER, action, s(tool));
+    ShellResult result = shell_capture(back_end_cstr(arena, command), arena);
+    build_progress_complete(progress_token, result.exit_code == 0);
     timing_probe_end(
         probe, "tool", tool, (string){0}, result.exit_code == 0, 0);
     return result;
@@ -1797,11 +1810,14 @@ internal bool back_end_emit_llvm_artifacts(const ProgramInfo*        program,
         init_ll = back_end_llvm_runtime_render_init(
             &arena, modules.init_module_indices);
     }
-    memory_before             = compiler_memory_profile_begin();
-    timing_start              = back_end_timing_begin(timing);
-    TimingProbe combine_probe = timing_probe_begin();
-    string      combined_llvm = back_end_llvm_text_build_combined(
+    memory_before                = compiler_memory_profile_begin();
+    timing_start                 = back_end_timing_begin(timing);
+    TimingProbe combine_probe    = timing_probe_begin();
+    u32         combine_progress = build_progress_task(
+        PROGRESS_OTHER, "combine LLVM", s(artifacts->binary_path));
+    string combined_llvm = back_end_llvm_text_build_combined(
         &arena, modules.module_llvms, runtime_epilogue, init_ll);
+    build_progress_complete(combine_progress, true);
     timing_probe_end(combine_probe,
                      COMPILER_STAGE_BACK_END,
                      COMPILER_PHASE_LLVM_COMBINE,
@@ -2004,10 +2020,13 @@ bool back_end_program(ProgramInfo*              program,
 
     (void)verbose;
     if (artifacts->emit_c_file) {
-        MemoryStats memory_before = compiler_memory_profile_begin();
-        TimePoint   start         = back_end_timing_begin(timing);
-        TimingProbe probe         = timing_probe_begin();
-        bool        ok            = cgen_save_program(program, artifacts);
+        MemoryStats memory_before  = compiler_memory_profile_begin();
+        TimePoint   start          = back_end_timing_begin(timing);
+        TimingProbe probe          = timing_probe_begin();
+        u32         progress_token = build_progress_task(
+            PROGRESS_OTHER, "emit C", s(artifacts->binary_path));
+        bool ok = cgen_save_program(program, artifacts);
+        build_progress_complete(progress_token, ok);
         timing_probe_end(probe,
                          COMPILER_STAGE_BACK_END,
                          COMPILER_PHASE_C_RENDER,

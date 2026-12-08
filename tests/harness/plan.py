@@ -75,6 +75,7 @@ def make_plan(root=ROOT, profile='all', *, network=False, nexus=False,
         add('stdlib-capabilities-' + mode, 'capabilities', mode,
             [python, 'tests/stdlib-capabilities/check_capabilities.py', '--compiler', compiler], needs)
         for name, suite in [
+            ('build_progress', 'progress'),
             ('profile', 'profiling'), ('render_threads', 'threads'),
             ('expression_depth', 'compiler'), ('jobs', 'scheduling'),
             ('front_threads', 'threads'), ('toolchain', 'toolchain'),

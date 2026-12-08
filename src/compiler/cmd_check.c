@@ -5,6 +5,7 @@
 //------------------------------------------------------------------------------
 
 #include <compiler/build/front/front.h>
+#include <compiler/build/progress.h>
 #include <compiler/cmd_internal.h>
 #include <compiler/error/error.h>
 
@@ -74,7 +75,9 @@ int compiler_cmd_check(const NerdCheckConfig* config)
     };
 
     ProgramInfo program = {0};
-    bool        ok = front_end_program(source, &options, &timing, &program);
+    build_progress_begin(!config->verbose);
+    bool ok = front_end_program(source, &options, &timing, &program);
+    build_progress_end();
     program_info_done(&program);
 
     if (config->timing) {

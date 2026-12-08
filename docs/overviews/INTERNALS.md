@@ -529,6 +529,22 @@ For tests:
 
 ## Execution Flow
 
+CLI build/check/run commands own the transient progress session in
+`src/compiler/build/progress.c`. Front-end phase scopes and LLVM tasks publish
+bounded, copied labels under the core output mutex; they retain no compiler
+arena pointers. HIR/LLVM totals are published only after the module graph is
+known. External tools have activity scopes, not estimated percentages. Counts
+describe successful phase invocations, including any retries or reparses.
+
+A joinable renderer refreshes at most every 80 ms after a 250 ms delay. All
+compiler workers finish before session teardown. The core output hook clears
+and suspends the display under the same mutex before diagnostics or dumps can
+write. The renderer never invokes core formatting/allocation or compiler code.
+It clips ASCII-safe labels to the current terminal width, leaves cursor
+visibility/input modes alone, restores Windows output mode and clears on normal
+completion or handled interruption. Captured/LSP/test compiler calls do not
+start sessions. `NERD_PROGRESS=0` disables the CLI display.
+
 Impl member collection recognises `Self` and a structurally identical spelling
 of the impl target in receiver and factory annotations. After bindings and
 dependency order are available, method classification resolves concrete aliases

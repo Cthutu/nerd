@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 Mutex g_output_mutex;
+void (*output_before_write)(void);
 
 //------------------------------------------------------------------------------
 
@@ -38,6 +39,9 @@ internal void fprv(int fd, cstr format, va_list args)
 {
     usize size;
     mutex_lock(&g_output_mutex);
+    if (output_before_write) {
+        output_before_write();
+    }
     cstr output = _format_output(format, args, &size);
     write(fd, output, size);
     mutex_unlock(&g_output_mutex);
@@ -52,6 +56,9 @@ internal void fprv(HANDLE handle, cstr format, va_list args)
 {
     usize size;
     mutex_lock(&g_output_mutex);
+    if (output_before_write) {
+        output_before_write();
+    }
     cstr output = _format_output(format, args, &size);
 
     // Write to the file handle.

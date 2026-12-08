@@ -10,6 +10,8 @@ tests/**/*.c
 !tests/core/memory-concurrency.c
 !tests/core/thread-lifecycle.c
 !tests/core/thread-create-failure.c
+!tests/core/build-progress.c
+!tests/core/progress-tool.c
 !tests/ffi/*.c
 tests/**/*.out
 tests/**/*.pdb

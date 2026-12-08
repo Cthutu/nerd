@@ -4,6 +4,7 @@
 // Copyright (C)2026 Matt Davies, all rights reserved
 //------------------------------------------------------------------------------
 
+#include <compiler/build/progress.h>
 #include <compiler/cmd_internal.h>
 
 //------------------------------------------------------------------------------
@@ -153,10 +154,12 @@ int compiler_cmd_build(const NerdBuildConfig* config)
 
     Timing timing = {0};
     timing_init(&timing);
+    build_progress_begin(!config->verbose && !config->print_c_options);
     bool ok = compile(config->source,
                       &artifacts,
                       config->verbose && !config->print_c_options,
                       &timing);
+    build_progress_end();
     if (config->timing && !config->print_c_options) {
         timing_dump(&timing);
     }

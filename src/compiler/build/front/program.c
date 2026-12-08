@@ -5,6 +5,7 @@
 //------------------------------------------------------------------------------
 
 #include <compiler/build/front/front.h>
+#include <compiler/build/progress.h>
 #include <compiler/build/schedule.h>
 #include <compiler/error/error.h>
 #include <compiler/internal.h>
@@ -146,11 +147,22 @@ internal void program_task_publish(ProgramTaskResult* result, Timing* timing)
 internal bool program_run_timed(
     Timing* timing, cstr phase, string module, bool (*run)(void*), void* data)
 {
+    ProgressStage stage =
+        strcmp(phase, COMPILER_PHASE_LEX) == 0     ? PROGRESS_SCAN
+        : strcmp(phase, COMPILER_PHASE_PARSE) == 0 ? PROGRESS_PARSE
+        : strcmp(phase, COMPILER_PHASE_SEMA) == 0  ? PROGRESS_CHECK
+                                                   : PROGRESS_HIR;
+    cstr action         = stage == PROGRESS_SCAN    ? "scan"
+                          : stage == PROGRESS_PARSE ? "parse"
+                          : stage == PROGRESS_CHECK ? "check"
+                                                    : "lower HIR";
+    u32  progress_token = build_progress_task(stage, action, module);
     if (program_task_result != NULL) {
         TimingProbe     probe = timing_probe_begin();
         ThreadTimePoint start = thread_time_now();
         bool            ok    = run(data);
-        ThreadTimePoint end   = thread_time_now();
+        build_progress_complete(progress_token, ok);
+        ThreadTimePoint end = thread_time_now();
         array_push(program_task_result->phases,
                    ((ProgramPhaseResult){
                        .phase    = phase,
@@ -165,6 +177,7 @@ internal bool program_run_timed(
     MemoryStats memory_before = compiler_memory_profile_begin();
     if (timing == NULL) {
         bool result = run(data);
+        build_progress_complete(progress_token, result);
         timing_probe_end(
             probe, COMPILER_STAGE_FRONT_END, phase, module, result, 0);
         compiler_memory_profile_end(
@@ -174,7 +187,8 @@ internal bool program_run_timed(
 
     ThreadTimePoint start  = thread_time_now();
     bool            result = run(data);
-    ThreadTimePoint end    = thread_time_now();
+    build_progress_complete(progress_token, result);
+    ThreadTimePoint end = thread_time_now();
     timing_probe_end(probe, COMPILER_STAGE_FRONT_END, phase, module, result, 0);
     timing_add(timing,
                COMPILER_STAGE_FRONT_END,
@@ -372,6 +386,7 @@ internal bool program_front_end_generate_hir(ProgramInfo*           program,
     if (effective_options.skip_hir_generation) {
         return true;
     }
+    build_progress_total(PROGRESS_HIR, array_count(program->modules));
 
     for (u32 i = 0; i < array_count(program->modules); ++i) {
         lex_prepare_line_indexes(&program->line_indexes,

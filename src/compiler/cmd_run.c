@@ -4,6 +4,7 @@
 // Copyright (C)2026 Matt Davies, all rights reserved
 //------------------------------------------------------------------------------
 
+#include <compiler/build/progress.h>
 #include <compiler/cmd_internal.h>
 #include <compiler/error/error.h>
 
@@ -274,7 +275,9 @@ int compiler_cmd_run(const NerdRunConfig* config)
     Timing             timing    = {0};
     timing_init(&timing);
 
+    build_progress_begin(!config->verbose);
     bool ok = compile(config->source, &artifacts, config->verbose, &timing);
+    build_progress_end();
 
     if (config->timing) {
         timing_dump(&timing);

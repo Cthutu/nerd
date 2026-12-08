@@ -618,6 +618,10 @@ void prv(const char* format, va_list args);
 void pr(const char* format, ...);
 void prn(const char* format, ...);
 void eprv(const char* format, va_list args);
+
+// Optional transient-display hook, called with g_output_mutex held before
+// ordinary output. The hook must not call pr/epr or acquire that mutex.
+extern void (*output_before_write)(void);
 void epr(const char* format, ...);
 void eprn(const char* format, ...);
 
