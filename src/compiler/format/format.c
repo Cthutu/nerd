@@ -2062,6 +2062,10 @@ format_emit_block_form_on_single_line_if_fits(StringBuilder* sb,
     if (on->branch_count > 2) {
         return false;
     }
+    // A single line cannot keep arm comments; the multiline form places them.
+    if (format_node_has_inner_comment(cst, lexer, node_index)) {
+        return false;
+    }
 
     Arena temp_arena = {0};
     arena_init(&temp_arena);
@@ -2624,6 +2628,24 @@ internal string format_render_on_branch_head(Arena*             arena,
     return sb_to_string(&sb);
 }
 
+// Return the offset of the first token starting at or after offset.
+internal usize format_first_token_offset_at_or_after(const Lexer* lexer,
+                                                     usize        offset)
+{
+    u32 low  = 0;
+    u32 high = (u32)array_count(lexer->tokens);
+    while (low < high) {
+        u32 middle = low + (high - low) / 2;
+        if (lexer->tokens[middle].offset < offset) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low < array_count(lexer->tokens) ? lexer->tokens[low].offset
+                                            : lexer->source.source.count;
+}
+
 internal void format_emit_on_block_multiline(StringBuilder* sb,
                                              const Cst*     cst,
                                              const Lexer*   lexer,
@@ -2733,6 +2755,22 @@ internal void format_emit_on_block_multiline(StringBuilder* sb,
         format_emit_expr(sb, cst, lexer, node->a, 0);
     }
     sb_append_cstr(sb, " {\n");
+
+    // Comments may precede any branch, follow a branch on its line or precede
+    // the closing brace. Comments inside a branch belong to its expression.
+    u32 open_token = node->token_index;
+    if (on->kind == COK_Value) {
+        open_token = format_node_end_token_index(cst, lexer, node->a) + 1;
+    }
+    while (open_token < array_count(lexer->tokens) &&
+           lexer->tokens[open_token].kind != TK_LBrace) {
+        ++open_token;
+    }
+    usize scan_offset =
+        open_token < array_count(lexer->tokens)
+            ? lex_token_end_offset(lexer, &lexer->tokens[open_token])
+            : branch_expr_starts[0];
+    u32 comment_index = 0;
     for (u32 i = 0; i < on->branch_count; ++i) {
         if (i > 0 && on->kind == COK_Value &&
             (!branch_alignable[i - 1] || !branch_alignable[i] ||
@@ -2741,6 +2779,15 @@ internal void format_emit_on_block_multiline(StringBuilder* sb,
                                                    branch_expr_starts[i]))) {
             sb_append_char(sb, '\n');
         }
+        format_skip_block_comments_before_offset(
+            lexer, &comment_index, scan_offset);
+        format_emit_block_comments_before_offset(
+            sb,
+            lexer,
+            &comment_index,
+            format_first_token_offset_at_or_after(lexer, scan_offset),
+            indent_level + 1,
+            NULL);
         const CstOnBranch* branch = &cst->on_branches[on->first_branch + i];
         format_emit_indent(sb, indent_level + 1);
         sb_append_string(sb, heads[i]);
@@ -2761,7 +2808,26 @@ internal void format_emit_on_block_multiline(StringBuilder* sb,
             format_emit_expr_with_indent(
                 sb, cst, lexer, branch->expr_node_index, 0, indent_level + 1);
         }
-        sb_append_char(sb, '\n');
+        format_skip_block_comments_before_offset(
+            lexer, &comment_index, branch_expr_ends[i]);
+        if (!format_emit_trailing_comment_after_offset(
+                sb, lexer, &comment_index, branch_expr_ends[i])) {
+            sb_append_char(sb, '\n');
+        }
+        scan_offset = branch_expr_ends[i];
+    }
+    u32 close_token = format_node_end_token_index(cst, lexer, node_index);
+    if (close_token < array_count(lexer->tokens) &&
+        lexer->tokens[close_token].kind == TK_RBrace) {
+        format_skip_block_comments_before_offset(
+            lexer, &comment_index, scan_offset);
+        format_emit_block_comments_before_offset(
+            sb,
+            lexer,
+            &comment_index,
+            lexer->tokens[close_token].offset,
+            indent_level + 1,
+            NULL);
     }
     format_emit_indent(sb, indent_level);
     sb_append_char(sb, '}');

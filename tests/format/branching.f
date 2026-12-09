@@ -793,3 +793,54 @@ main :: fn () {
         }
     }
 }
+¬
+choose::fn(alpha:u32,beta:u32)->u32{
+short:=1
+longer:=2
+on alpha{
+-- Leading comment before a single arm.
+1=>return beta -- Trailing arm comment.
+2,3=>{
+return short
+}
+-- Leading comment before a later arm.
+else=>return longer
+-- Comment before the closing brace.
+}
+}
+¬
+choose :: fn (alpha: u32, beta: u32) -> u32 {
+    short  := 1
+    longer := 2
+
+    on alpha {
+        -- Leading comment before a single arm.
+        1     => return beta  -- Trailing arm comment.
+        2, 3  => return short
+
+        -- Leading comment before a later arm.
+        else => return longer
+        -- Comment before the closing brace.
+    }
+}
+¬
+pick::fn(alpha:u32,beta:u32)->u32{
+short:=1
+longer:=2
+return on alpha{
+-- Comment before an expression arm.
+1=>beta -- Trailing expression-arm comment.
+else=>short+longer
+}
+}
+¬
+pick :: fn (alpha: u32, beta: u32) -> u32 {
+    short  := 1
+    longer := 2
+
+    return on alpha {
+        -- Comment before an expression arm.
+        1     => beta  -- Trailing expression-arm comment.
+        else  => short + longer
+    }
+}

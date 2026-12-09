@@ -40,6 +40,9 @@ The formatter should be deterministic and idempotent.
   literal end-of-line comments are reattached before wrapping so repeated
   formatting preserves continuation text.
 - Comment-only lines inside code constructs remain standalone.
+- Comments between, after or before the closing brace of value-pattern `on`
+  arms stay in place in the structured layout, keeping surrounding alignment.
+  An `on` expression with inner comments is never collapsed onto one line.
 - Empty rows between enum variant groups, plex or union field groups, and
   multiline plex literal field groups are preserved, with repeated empty rows
   collapsed to a single empty row.
