@@ -81,7 +81,9 @@ The formatter should be deterministic and idempotent.
 - Multiline value-pattern `on` branches are separated by blank lines, matching
   the layout used when the LSP inserts missing enum variants. Consecutive
   single-line branches remain grouped, with a blank line separating the group
-  from adjacent multiline branches.
+  from adjacent multiline branches. A branch counts as multiline when it wraps
+  at its emitted column, even if its source is on one line, so a second pass
+  produces the same layout.
 - Explicit grouping parentheses are preserved.
 - Anonymous plex/union members retain their bare `plex` or `union` form, with
   nested bodies indented recursively. Comments inside a child record are emitted

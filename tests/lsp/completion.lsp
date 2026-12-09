@@ -8341,11 +8341,11 @@ main :: fn () {
                 "uri": "__REPO_URI__/mods/std/vulkan/mod.n",
                 "range": {
                   "start": {
-                    "line": 234,
+                    "line": 237,
                     "character": 4
                   },
                   "end": {
-                    "line": 234,
+                    "line": 237,
                     "character": 24
                   }
                 }
@@ -8420,11 +8420,11 @@ main :: fn () {
                 "uri": "__REPO_URI__/mods/std/vulkan/mod.n",
                 "range": {
                   "start": {
-                    "line": 214,
+                    "line": 217,
                     "character": 4
                   },
                   "end": {
-                    "line": 214,
+                    "line": 217,
                     "character": 21
                   }
                 }

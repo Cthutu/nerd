@@ -2646,6 +2646,102 @@ internal usize format_first_token_offset_at_or_after(const Lexer* lexer,
                                             : lexer->source.source.count;
 }
 
+internal void format_emit_on_branch(StringBuilder*     sb,
+                                    const Cst*         cst,
+                                    const Lexer*       lexer,
+                                    const CstOnBranch* branch,
+                                    string             head,
+                                    usize              align_width,
+                                    u32                return_expr,
+                                    u32                indent_level)
+{
+    format_emit_indent(sb, indent_level + 1);
+    sb_append_string(sb, head);
+    for (usize pad = head.count; pad < align_width; ++pad) {
+        sb_append_char(sb, ' ');
+    }
+    sb_append_cstr(sb, " => ");
+    if (return_expr != U32_MAX) {
+        sb_append_cstr(sb, "return ");
+        format_emit_expr(sb, cst, lexer, return_expr, 0);
+    } else if (!format_emit_bool_on_multiline_if_long_with_prefix(
+                   sb,
+                   cst,
+                   lexer,
+                   branch->expr_node_index,
+                   format_sb_current_column(sb),
+                   indent_level + 1)) {
+        format_emit_expr_with_indent(
+            sb, cst, lexer, branch->expr_node_index, 0, indent_level + 1);
+    }
+}
+
+internal bool format_on_branch_wraps(const Cst*         cst,
+                                     const Lexer*       lexer,
+                                     const CstOnBranch* branch,
+                                     string             head,
+                                     usize              align_width,
+                                     u32                return_expr,
+                                     u32                indent_level)
+{
+    Arena arena = {0};
+    arena_init(&arena);
+    StringBuilder trial = {0};
+    sb_init(&trial, &arena);
+    format_emit_on_branch(&trial,
+                          cst,
+                          lexer,
+                          branch,
+                          head,
+                          align_width,
+                          return_expr,
+                          indent_level);
+    bool wraps = format_string_has_newline(sb_to_string(&trial));
+    arena_done(&arena);
+    return wraps;
+}
+
+// Consecutive alignable branches without a blank line between them share the
+// widest head; a lone branch keeps its own width.
+internal void format_on_branch_align_widths(const Lexer* lexer,
+                                            u32          branch_count,
+                                            Array(string) heads,
+                                            Array(bool) alignable,
+                                            Array(usize) expr_starts,
+                                            Array(usize) expr_ends,
+                                            Array(usize) widths)
+{
+    for (u32 i = 0; i < branch_count; ++i) {
+        widths[i] = heads[i].count;
+    }
+    for (u32 i = 0; i < branch_count;) {
+        if (!alignable[i]) {
+            ++i;
+            continue;
+        }
+
+        u32   run_start = i;
+        u32   run_end   = i + 1;
+        usize run_width = heads[i].count;
+        while (run_end < branch_count && alignable[run_end] &&
+               !format_has_blank_line_between_offsets(lexer->source,
+                                                      expr_ends[run_end - 1],
+                                                      expr_starts[run_end])) {
+            if (heads[run_end].count > run_width) {
+                run_width = heads[run_end].count;
+            }
+            ++run_end;
+        }
+        if (run_end - run_start > 1) {
+            for (u32 branch_index = run_start; branch_index < run_end;
+                 ++branch_index) {
+                widths[branch_index] = run_width + 1;
+            }
+        }
+        i = run_end;
+    }
+}
+
 internal void format_emit_on_block_multiline(StringBuilder* sb,
                                              const Cst*     cst,
                                              const Lexer*   lexer,
@@ -2721,32 +2817,30 @@ internal void format_emit_on_block_multiline(StringBuilder* sb,
         array_push(branch_expr_ends,
                    lex_token_end_offset(lexer, &lexer->tokens[expr_end_token]));
     }
-    for (u32 i = 0; i < on->branch_count;) {
-        if (!branch_alignable[i]) {
-            ++i;
-            continue;
-        }
-
-        u32   run_start = i;
-        u32   run_end   = i + 1;
-        usize run_width = heads[i].count;
-        while (run_end < on->branch_count && branch_alignable[run_end] &&
-               !format_has_blank_line_between_offsets(
-                   lexer->source,
-                   branch_expr_ends[run_end - 1],
-                   branch_expr_starts[run_end])) {
-            if (heads[run_end].count > run_width) {
-                run_width = heads[run_end].count;
+    // A branch that wraps where it is emitted is multiline on the next pass,
+    // which never aligns it. Settle that now so formatting is idempotent.
+    for (bool settled = false; !settled;) {
+        settled = true;
+        format_on_branch_align_widths(lexer,
+                                      on->branch_count,
+                                      heads,
+                                      branch_alignable,
+                                      branch_expr_starts,
+                                      branch_expr_ends,
+                                      branch_align_widths);
+        for (u32 i = 0; i < on->branch_count; ++i) {
+            if (branch_alignable[i] &&
+                format_on_branch_wraps(cst,
+                                       lexer,
+                                       &cst->on_branches[on->first_branch + i],
+                                       heads[i],
+                                       branch_align_widths[i],
+                                       branch_return_exprs[i],
+                                       indent_level)) {
+                branch_alignable[i] = false;
+                settled             = false;
             }
-            ++run_end;
         }
-        if (run_end - run_start > 1) {
-            for (u32 branch_index = run_start; branch_index < run_end;
-                 ++branch_index) {
-                branch_align_widths[branch_index] = run_width + 1;
-            }
-        }
-        i = run_end;
     }
 
     sb_append_cstr(sb, "on");
@@ -2789,25 +2883,14 @@ internal void format_emit_on_block_multiline(StringBuilder* sb,
             indent_level + 1,
             NULL);
         const CstOnBranch* branch = &cst->on_branches[on->first_branch + i];
-        format_emit_indent(sb, indent_level + 1);
-        sb_append_string(sb, heads[i]);
-        for (usize pad = heads[i].count; pad < branch_align_widths[i]; ++pad) {
-            sb_append_char(sb, ' ');
-        }
-        sb_append_cstr(sb, " => ");
-        if (branch_return_exprs[i] != U32_MAX) {
-            sb_append_cstr(sb, "return ");
-            format_emit_expr(sb, cst, lexer, branch_return_exprs[i], 0);
-        } else if (!format_emit_bool_on_multiline_if_long_with_prefix(
-                       sb,
-                       cst,
-                       lexer,
-                       branch->expr_node_index,
-                       format_sb_current_column(sb),
-                       indent_level + 1)) {
-            format_emit_expr_with_indent(
-                sb, cst, lexer, branch->expr_node_index, 0, indent_level + 1);
-        }
+        format_emit_on_branch(sb,
+                              cst,
+                              lexer,
+                              branch,
+                              heads[i],
+                              branch_align_widths[i],
+                              branch_return_exprs[i],
+                              indent_level);
         format_skip_block_comments_before_offset(
             lexer, &comment_index, branch_expr_ends[i]);
         if (!format_emit_trailing_comment_after_offset(

@@ -844,3 +844,31 @@ pick :: fn (alpha: u32, beta: u32) -> u32 {
         else  => short + longer
     }
 }
+¬
+combine :: fn (first: u32, second: u32) -> u32 => first + second
+
+pick :: fn (key: u32, first_long_argument_name: u32, second_long_argument_name: u32) -> u32 {
+    value : u32 = 0
+    on key {
+        1 => value = combine(first_long_argument_name + first_long_argument_name, second_long_argument_name)
+        2 => value = 3
+        else => value = 4
+    }
+    return value
+}
+¬
+combine :: fn (first: u32, second: u32) => first + second
+
+pick :: fn (key                       : u32,
+            first_long_argument_name  : u32,
+            second_long_argument_name : u32) -> u32 {
+    value : u32 = 0
+    on key {
+        1 => value = combine(first_long_argument_name + first_long_argument_name,
+                             second_long_argument_name)
+
+        2     => value = 3
+        else  => value = 4
+    }
+    return value
+}

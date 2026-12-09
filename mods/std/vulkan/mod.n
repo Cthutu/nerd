@@ -156,13 +156,15 @@ pub vk_result_to_string :: fn (result: VkResult) -> string {
         VK_SUCCESS    => "Operation completed successfully"
         VK_NOT_READY  => "Operation has not completed yet"
 
-        VK_TIMEOUT      => "Timed out waiting for the "
+        VK_TIMEOUT => "Timed out waiting for the "
             +"operation"
+
         VK_EVENT_SET    => "Event is signalled"
         VK_EVENT_RESET  => "Event is not signalled"
 
-        VK_INCOMPLETE                  => "Output array is too small for "
+        VK_INCOMPLETE => "Output array is too small for "
             +"all results"
+
         VK_ERROR_OUT_OF_HOST_MEMORY    => "Unable to allocate host memory"
         VK_ERROR_OUT_OF_DEVICE_MEMORY  => "Unable to allocate device memory"
 
@@ -205,9 +207,10 @@ pub vk_result_to_string :: fn (result: VkResult) -> string {
         VK_SUBOPTIMAL_KHR => "The swapchain still works but "
             +"no longer fully matches the surface"
 
-        VK_ERROR_OUT_OF_DATE_KHR  => "The surface has changed; "
+        VK_ERROR_OUT_OF_DATE_KHR => "The surface has changed; "
             +"recreate the swapchain"
-        else                      => temp_arena.pr($"Unknown Vulkan result ({result})")
+
+        else => temp_arena.pr($"Unknown Vulkan result ({result})")
     }
 }
 

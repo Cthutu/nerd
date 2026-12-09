@@ -23,9 +23,10 @@ pub impl Display for Error {
             Closed           => "the shutdown watcher is closed"
             WrongThread      => "use the shutdown watcher on its opening thread"
 
-            Unsupported      => "shutdown watching is unsupported on this "
+            Unsupported => "shutdown watching is unsupported on this "
                 +"platform"
-            System { code }  => $"native shutdown operation failed (error {code})"
+
+            System { code } => $"native shutdown operation failed (error {code})"
         }
     }
 
