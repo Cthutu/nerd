@@ -2098,8 +2098,15 @@ internal CValue cgen_array_call(CGen*          c,
                  file,
                  e->source_line);
     } else if (strcmp(method, "append") == 0) {
+        // A dynamic-array source appends through its possibly empty view.
+        cstr source_data  = CF("%s.data", args[0].text);
+        cstr source_count = CF("%s.count", args[0].text);
+        if (cgen_kind(c, args[0].type) == STK_DynamicArray) {
+            source_data  = CF("(%s?%s->data:NULL)", args[0].text, args[0].text);
+            source_count = CF("(%s?%s->count:0)", args[0].text, args[0].text);
+        }
         cstr count = CF("ncg_count%u", c->next++);
-        CGEN_OUT("uintptr_t %s=%s.count;\n", count, args[0].text);
+        CGEN_OUT("uintptr_t %s=%s;\n", count, source_count);
         CGEN_OUT(
             "ncg_reserve(%s,(%s?%s->count:0)+%s,sizeof(%s),_Alignof(%s),%s,%u);"
             "\n",
@@ -2111,17 +2118,16 @@ internal CValue cgen_array_call(CGen*          c,
             it,
             file,
             e->source_line);
-        CGEN_OUT(
-            "memmove((%s*)%s->data+%s->count,%s.data,%s*sizeof(%s));%s->count+="
-            "%s;\n",
-            it,
-            a,
-            a,
-            args[0].text,
-            count,
-            it,
-            a,
-            count);
+        CGEN_OUT("memmove((%s*)%s->data+%s->count,%s,%s*sizeof(%s));%s->count+="
+                 "%s;\n",
+                 it,
+                 a,
+                 a,
+                 source_data,
+                 count,
+                 it,
+                 a,
+                 count);
     } else {
         bool extend    = strncmp(method, "extend", 6) == 0;
         bool undefined = strstr(method, "undefined") != NULL;

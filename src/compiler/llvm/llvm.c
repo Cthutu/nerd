@@ -198,6 +198,20 @@ internal u32 llvm_pointer_type(const Sema* sema, u32 pointee_type)
     return sema_no_type();
 }
 
+internal u32 llvm_slice_type(const Sema* sema, u32 item_type)
+{
+    if (sema == NULL || item_type == sema_no_type()) {
+        return sema_no_type();
+    }
+    for (u32 i = 0; i < array_count(sema->types); ++i) {
+        const SemaType* type = &sema->types[i];
+        if (type->kind == STK_Slice && type->first_param_type == item_type) {
+            return i;
+        }
+    }
+    return sema_no_type();
+}
+
 internal u32 llvm_add_type_if_missing(Sema* sema, SemaType type)
 {
     for (u32 i = 0; i < array_count(sema->types); ++i) {
@@ -18394,6 +18408,14 @@ internal LlvmValue llvm_emit_dynamic_array_append(LlvmFunctionContext* ctx,
 
     const HirCallArg* arg    = &ctx->hir->call_args[call->first_arg];
     LlvmValue         source = llvm_emit_expr(ctx, function, arg->expr_index);
+    // append accepts a matching dynamic array through its slice view.
+    if (source.ok &&
+        llvm_type_kind(ctx->sema, source.type_index) == STK_DynamicArray) {
+        u32 slice_type = llvm_slice_type(ctx->sema, item_type);
+        source = slice_type == sema_no_type()
+                     ? (LlvmValue){0}
+                     : llvm_coerce_value_to_type(ctx, source, slice_type);
+    }
     if (!source.ok ||
         llvm_type_kind(ctx->sema, source.type_index) != STK_Slice) {
         return (LlvmValue){0};
