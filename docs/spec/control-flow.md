@@ -131,8 +131,11 @@ so it does not force the common branch value type.
 
 
 Consecutive statement-form `on` branches can return comparison values directly.
-Comparison-pattern lookahead in both parsers stops before the next statement's
-`on` on a following line; its arrow belongs to that statement. A same-line
+Comparison-pattern lookahead in both parsers stops at the first token on a
+following line, so a same-line comparison pattern keeps its head on one line.
+The next statement's `on`, or the next branch head of a multi-line value table
+(such as a bare variant `B =>`), keeps its own arrow, and a branch value ending
+in a comparison (`A => value == 1`) stays a value. A same-line
 comparison pattern with an `on` guard remains a branch head.
 Guarded returns may inject an error directly, for example
 `on failed => return "reason"!`; the error expression executes only in that branch.

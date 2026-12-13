@@ -403,10 +403,10 @@ internal bool ast_next_token_starts_on_branch_head(const AstParseState* state,
              i < array_count(state->lexer->tokens);
              ++i) {
             TokenKind kind = state->lexer->tokens[i].kind;
-            // Match CST lookahead: a following statement-form on owns its
-            // arrow.
-            if (depth == 0 && kind == TK_on &&
-                ast_token_has_newline_before(state, i)) {
+            // Match CST lookahead: a same-line comparison pattern keeps its
+            // head on one line. A following line (a statement-form on, or
+            // the next branch of a value table) owns its own arrow.
+            if (depth == 0 && ast_token_has_newline_before(state, i)) {
                 return false;
             }
             if (depth == 0 && kind == TK_FatArrow) {

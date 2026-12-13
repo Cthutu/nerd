@@ -286,10 +286,11 @@ cst_current_token_starts_on_branch_head(const CstParseState* state)
              i < array_count(state->lexer->tokens);
              ++i) {
             TokenKind kind = state->lexer->tokens[i].kind;
-            // A later statement-form on is not a guard on this comparison.
-            // Its arrow must not turn an inline return value into a pattern.
-            if (depth == 0 && kind == TK_on &&
-                cst_token_has_newline_before(state, i)) {
+            // A same-line comparison pattern keeps its head on one line. A
+            // following line (a statement-form on, or the next branch of a
+            // value table) owns its own arrow, so its arrow must not turn an
+            // inline comparison value into a pattern.
+            if (depth == 0 && cst_token_has_newline_before(state, i)) {
                 return false;
             }
             if (depth == 0 && kind == TK_FatArrow) {
