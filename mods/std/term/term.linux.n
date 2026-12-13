@@ -234,6 +234,16 @@ term_mouse_input_enable :: fn (enabled: bool) {
     }
 }
 
+-- Enables or disables bracketed paste (mode 2004), so pasted text arrives
+-- between `PasteStart` and `PasteEnd` events rather than as typed keys.
+term_paste_input_enable :: fn (enabled: bool) {
+    on enabled => {
+        term_print("\x1b[?2004h")
+    } else {
+        term_print("\x1b[?2004l")
+    }
+}
+
 -- Moves the terminal cursor to zero-based column `x` and row `y`.
 pub term_cursor_move :: fn (x: u32, y: u32) {
     term_print($"\x1b[{y + 1};{x + 1}H")
@@ -732,6 +742,7 @@ pub term_init :: fn (min_width        : u32 = TERM_DEFAULT_MIN_WIDTH,
     term_alternate_screen_enable(yes)
     term_keyboard_protocol_enable_impl()
     term_mouse_input_enable(yes)
+    term_paste_input_enable(yes)
 
     size := term_get_size()
 
@@ -779,6 +790,7 @@ term_run_step :: fn () -> bool {
         term_fb_present()
         term_fb_release()
         term_cursor_enable(yes)
+        term_paste_input_enable(no)
         term_mouse_input_enable(no)
         term_keyboard_protocol_disable_impl()
         term_alternate_screen_enable(no)

@@ -445,6 +445,41 @@ on "windows" {
         assert term_windows_character(record) == 0x1f600.as(u32)
     }
 
+    -- Bracketed-paste markers reach native-record readers as key records with
+    -- no virtual key whose characters spell the VT sequence.
+    term_windows_paste_marker : TermPasteMarker
+
+    -- Translates one native input record into an input event, or `None`.
+    term_windows_record_event :: fn (record: INPUT_RECORD) -> TermInputEvent {
+        character := term_windows_character(record)
+        key       := term_windows_input_record_key(record)
+
+        on key {
+            code => {
+                action := on record.bKeyDown == 0
+                    =>   TermKeyAction.Release
+                    else on (term_key_down(term_keyboard_snapshot(), code))
+                    =>   TermKeyAction.Repeat
+                    else TermKeyAction.Press
+                return term_key_event(code,
+                                      action = action,
+                                      modifiers = term_windows_modifiers(record.dwControlKeyState),
+                                      character = character)
+            }
+
+            else => {
+            }
+        }
+
+        on character => [codepoint] return TermInputEvent.Character(codepoint)
+        return term_windows_input_record_mouse(record)
+    }
+
+    -- Whether a record carries an ASCII unit that may belong to a paste marker.
+    term_windows_paste_marker_candidate :: fn (record: INPUT_RECORD) -> bool {
+        return record.EventType == KEY_EVENT && record.bKeyDown != 0 && record.wVirtualKeyCode == 0 && record.UnicodeChar != 0 && record.UnicodeChar < 0x80 && (term_windows_paste_marker.count > 0 || record.UnicodeChar == 0x1b)
+    }
+
     term_windows_console_event :: fn () -> TermInputEvent {
         input              := GetStdHandle(STD_INPUT_HANDLE)
         mode       : DWORD
@@ -454,43 +489,40 @@ on "windows" {
 
         for {
             wait_result := WaitForSingleObject(input, 0)
-            on wait_result != WAIT_OBJECT_0 => return TermInputEvent.None
+            -- A partial marker with no further input was ordinary text.
+            on wait_result != WAIT_OBJECT_0 => return term_paste_marker_release(^term_windows_paste_marker)
 
             record       : INPUT_RECORD
             records_read : DWORD
 
             ok := ReadConsoleInput(input, ^record, 1, ^records_read)
-            on ok == 0 || records_read == 0 => return TermInputEvent.None
+            on ok == 0 ||
+                records_read == 0 => return term_paste_marker_release(^term_windows_paste_marker)
 
-            character := term_windows_character(record)
-            key       := term_windows_input_record_key(record)
-
-            on key {
-                code => {
-                    action := on record.bKeyDown == 0
-                        =>   TermKeyAction.Release
-                        else on (term_key_down(term_keyboard_snapshot(), code))
-                        =>   TermKeyAction.Repeat
-                        else TermKeyAction.Press
-                    return term_key_event(code,
-                                          action = action,
-                                          modifiers = term_windows_modifiers(record.dwControlKeyState),
-                                          character = character)
+            on term_windows_paste_marker_candidate(record) => {
+                on term_paste_marker_feed(^term_windows_paste_marker, record.UnicodeChar.as(u32)) {
+                    Held   => again
+                    Start  => return TermInputEvent.PasteStart
+                    End    => return TermInputEvent.PasteEnd
+                    Text   => return term_paste_marker_release(^term_windows_paste_marker)
                 }
+            }
+
+            event := term_windows_record_event(record)
+            on event {
+                TermInputEvent.None => again
 
                 else => {
                 }
             }
 
-            on character => [codepoint] return TermInputEvent.Character(codepoint)
-
-            mouse := term_windows_input_record_mouse(record)
-            on mouse {
-                TermInputEvent.None => {
-                }
-
-                else => return mouse
+            -- Held marker characters precede the event that interrupted them.
+            on term_windows_paste_marker.count > 0 => {
+                first := term_paste_marker_release(^term_windows_paste_marker)
+                term_pending_events.push(event)
+                return first
             }
+            return event
         }
         return TermInputEvent.None
     }

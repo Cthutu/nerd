@@ -174,6 +174,10 @@ pub TermInputEvent :: enum {
     MouseDown(i32, i32, u32)
     MouseUp(i32, i32, u32)
     MouseWheel(i32, i32, i32, i32)
+    -- Bracketed paste boundaries. Events between them are pasted text, not
+    -- typed keys; applications may insert that text literally.
+    PasteStart
+    PasteEnd
 }
 
 -- A terminal RGB colour stored as `0xRRGGBB`.
@@ -348,6 +352,27 @@ TermCsiParameters :: plex {
     bytes [96]u8
     count usize
     final u8
+}
+
+-- Length of the bracketed-paste markers `ESC [ 2 0 0 ~` and `ESC [ 2 0 1 ~`.
+TERM_PASTE_MARKER_LENGTH :: 6
+
+-- Recognises bracketed-paste markers that arrive one codepoint at a time, as
+-- the Windows console delivers VT input to applications reading native records.
+TermPasteMarker :: plex {
+    units [TERM_PASTE_MARKER_LENGTH]u32
+    count usize
+}
+
+-- Outcome of offering one codepoint to a `TermPasteMarker`.
+TermPasteMarkerStep :: enum {
+    -- The codepoint may still begin a marker and is being held.
+    Held
+    -- A complete start or end marker was recognised.
+    Start
+    End
+    -- The held codepoints, including this one, are ordinary text.
+    Text
 }
 
 CELL_DIRTY     :: 1
@@ -1456,6 +1481,46 @@ term_input_event_from_modified_key :: fn (key      : ?TermScanCode,
     }
 }
 
+-- Offers one codepoint to a paste marker decoder. After `Text`, drain the held
+-- codepoints with `term_paste_marker_release`.
+term_paste_marker_feed :: fn (marker    : ^TermPasteMarker,
+                              codepoint : u32) -> TermPasteMarkerStep {
+    -- Both markers share the prefix `ESC [ 2 0 0`/`ESC [ 2 0 1`, differing only
+    -- in the fifth unit.
+    expected := on marker.count {
+        0     => 0x1b.as(u32)
+        1     => '['.as(u32)
+        2     => '2'.as(u32)
+        3     => '0'.as(u32)
+        4     => 0xffffffff.as(u32)
+        else  => '~'.as(u32)
+    }
+    accepted := on marker.count == 4
+        =>   codepoint == '0'.as(u32) || codepoint == '1'.as(u32)
+        else codepoint == expected
+
+    marker.units[marker.count] = codepoint
+    marker.count += 1
+    on !accepted => return TermPasteMarkerStep.Text
+    on marker.count < TERM_PASTE_MARKER_LENGTH.as(usize) => return TermPasteMarkerStep.Held
+
+    end := marker.units[4] == '1'.as(u32)
+    marker.count = 0
+    return on end => TermPasteMarkerStep.End else TermPasteMarkerStep.Start
+}
+
+-- Returns the first held codepoint as a character event and queues the rest,
+-- emptying the decoder. Returns `None` when nothing is held.
+term_paste_marker_release :: fn (marker: ^TermPasteMarker) -> TermInputEvent {
+    on marker.count == 0 => return TermInputEvent.None
+    first := marker.units[0]
+    for index in [1 .. marker.count] {
+        term_pending_events.push(TermInputEvent.Character(marker.units[index]))
+    }
+    marker.count = 0
+    return TermInputEvent.Character(first)
+}
+
 term_read_decimal_until :: fn (first_terminator  : u8,
                                second_terminator : u8) -> (bool, u32, u8) {
     value : u32  = 0
@@ -1637,7 +1702,17 @@ term_input_event_from_kitty :: fn (parameters: TermCsiParameters) -> TermInputEv
 term_input_event_from_csi_parameters :: fn (parameters: TermCsiParameters) -> TermInputEvent {
     on parameters.final == 'u' => return term_input_event_from_kitty(parameters)
 
-    number   := term_csi_parameter(parameters, 0, 0)
+    number := term_csi_parameter(parameters, 0, 0)
+
+    -- Bracketed paste (mode 2004) wraps pasted text in `CSI 200~` / `CSI 201~`.
+    on parameters.final == '~' => on number {
+        200  => return TermInputEvent.PasteStart
+        201  => return TermInputEvent.PasteEnd
+
+        else => {
+        }
+    }
+
     modifier := term_csi_parameter(parameters, 1, 0, fallback = 1)
 
     key := on parameters.final == '~'
@@ -1984,6 +2059,50 @@ test "CSI cursor and tilde keys retain press repeat and release actions" {
                          TermKeyAction.Press,
                          TERM_MOD_CONTROL)
     term_test_csi_action("3", '~', Delete, TermKeyAction.Press, 0)
+}
+
+test "CSI 200~ and 201~ decode as bracketed paste boundaries" {
+    parameters : TermCsiParameters
+    parameters.bytes[0] = '2'
+    parameters.bytes[1] = '0'
+    parameters.bytes[2] = '0'
+    parameters.count = 3
+    parameters.final = '~'
+    assert term_input_event_from_csi_parameters(parameters) == TermInputEvent.PasteStart
+    parameters.bytes[2] = '1'
+    assert term_input_event_from_csi_parameters(parameters) == TermInputEvent.PasteEnd
+    -- Other tilde keys keep their existing meaning.
+    term_test_csi_action("201;5",
+                         'A',
+                         ArrowUp,
+                         TermKeyAction.Press,
+                         TERM_MOD_CONTROL)
+}
+
+test "paste markers decode from codepoint streams and release ordinary text" {
+    term_pending_events.clear()
+    marker : TermPasteMarker
+    for unit in "\x1b[200" {
+        assert term_paste_marker_feed(^marker, unit^.as(u32)) == TermPasteMarkerStep.Held
+    }
+    assert term_paste_marker_feed(^marker, '~'.as(u32)) == TermPasteMarkerStep.Start
+    assert marker.count == 0
+    for unit in "\x1b[201" {
+        assert term_paste_marker_feed(^marker, unit^.as(u32)) == TermPasteMarkerStep.Held
+    }
+    assert term_paste_marker_feed(^marker, '~'.as(u32)) == TermPasteMarkerStep.End
+
+    -- A near miss is released as the original characters, in order.
+    assert term_paste_marker_feed(^marker, 0x1b) == TermPasteMarkerStep.Held
+    assert term_paste_marker_feed(^marker, '['.as(u32)) == TermPasteMarkerStep.Held
+    assert term_paste_marker_feed(^marker, 'A'.as(u32)) == TermPasteMarkerStep.Text
+    assert term_paste_marker_release(^marker) == TermInputEvent.Character(0x1b)
+    assert term_pending_events.count == 2
+    assert term_pending_events[0] == TermInputEvent.Character('['.as(u32))
+    assert term_pending_events[1] == TermInputEvent.Character('A'.as(u32))
+    assert marker.count == 0
+    assert term_paste_marker_release(^marker) == TermInputEvent.None
+    term_pending_events.free()
 }
 
 test "keyboard queries distinguish pending, negative and zero flag replies" {

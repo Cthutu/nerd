@@ -99,6 +99,22 @@ ignore releases for command execution while still handling repeats as intended.
 Pasted or legacy input may produce
 a character whose scan code is `Unknown`.
 
+## Bracketed Paste
+
+`term_init` enables bracketed paste (mode 2004) and shutdown disables it. A
+supporting terminal then wraps pasted text in `PasteStart` and `PasteEnd`
+events. The events between them are the pasted text, delivered as ordinary
+`Key` and `Character` events (a newline arrives as `Character(13)`), possibly
+spread across several steps. Applications that need literal pastes should
+collect the `Character` events between the boundaries and ignore key
+commands until `PasteEnd`. Terminals without bracketed paste send no
+boundaries, so pasted text remains indistinguishable from typing.
+
+On Linux, `CSI 200~` and `CSI 201~` decode as the boundaries. The Windows
+console delivers the same markers to native-record readers as key records
+without a virtual key; `std.term` recognises that sequence and releases any
+near miss as the original characters.
+
 F1–F4 accept SS3 (`ESC O P` through `ESC O S`), CSI finals (`ESC [ P`
 through `ESC [ S`, including modifier/action parameters), and the traditional
 CSI `11~`–`14~` forms. These all produce the same physical scan codes; enhanced

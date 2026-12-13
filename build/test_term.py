@@ -72,6 +72,9 @@ def lifecycle(binary, env, delivery):
             assert time.monotonic() - quit_started < 1, "continuous input prevented bounded shutdown"
         assert termios.tcgetattr(slave) == original, "terminal mode was not restored"
         assert b"\x1b[?1006l" in output and b"\x1b[<u" in output and b"\x1b[?1049l" in output
+        # Bracketed paste is enabled with the other input modes and restored on exit.
+        assert b"\x1b[?2004h" in output and b"\x1b[?2004l" in output
+        assert output.rindex(b"\x1b[?2004l") > output.index(b"\x1b[?2004h")
         if continuous:
             return  # Bytes sent after mode restoration belong to the next reader.
         # A real shell would read this same slave descriptor after the child.
