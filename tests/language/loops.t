@@ -1514,3 +1514,50 @@ main :: fn () {
 ¬
 
 ¬
+
+
+=== case: statements-after-returning-unconditional-loop ===
+-- Regression: an unconditional loop containing a return stopped semantic
+-- inference of the statements after it, so a later `return Event.None` had
+-- no type and LLVM lowering failed. The loop may break, and even unreachable
+-- trailing statements are still lowered.
+Event :: enum {
+    None
+    Character(u32)
+}
+step :: fn (first: u32) -> Event {
+    for {
+        on first == 0 => break
+        return Event.Character(first)
+    }
+    return Event.None
+}
+forever :: fn (first: u32) -> Event {
+    for {
+        return Event.Character(first)
+    }
+    return Event.None
+}
+after_block :: fn (first: u32) -> Event {
+    for {
+        on first == 0 => break
+        return Event.Character(first)
+    }
+    {
+        on first == 1 => return Event.Character(9)
+    }
+    return Event.None
+}
+main :: fn () {
+    assert step(0) == Event.None
+    assert step(2) == Event.Character(2)
+    assert forever(3) == Event.Character(3)
+    assert after_block(0) == Event.None
+}
+¬
+0
+¬
+
+¬
+
+¬

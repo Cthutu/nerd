@@ -1,5 +1,16 @@
 # Compiler issues found during feature-test cleanup
 
+## Fixed: statements after an unconditional loop that returns
+
+An unconditional `for { ... }` whose body contained a `return` ended semantic
+inference of the enclosing statements, even when the loop could `break`. A
+following `return Event.None` (a unit variant of a payload enum) therefore had
+no type, and LLVM lowering failed with "LLVM lowering failed in module …". The
+loop still satisfies the missing-return check, but inference now continues
+through the remaining statements, and a plain block stops inference only when
+it returns itself. `loops.t` (`statements-after-returning-unconditional-loop`)
+guards the behaviour.
+
 ## Fixed: record-field context did not reach local array elements
 
 For a `World` with `mobs []Mob`, a local `mobs := [{ id: 1, name: "Bear" }]`

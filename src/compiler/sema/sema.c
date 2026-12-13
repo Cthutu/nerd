@@ -22069,6 +22069,9 @@ internal bool sema_infer_block_statements(const Lexer* lexer,
                 i = stmt->b - 1;
                 continue;
             }
+            // Stop only when this block itself returns; an earlier loop may
+            // already have set the shared flag without ending the statements.
+            bool block_has_return = false;
             if (!sema_infer_block_statements(lexer,
                                              ast,
                                              sema,
@@ -22076,10 +22079,11 @@ internal bool sema_infer_block_statements(const Lexer* lexer,
                                              stmt->b,
                                              expected_return_type,
                                              in_out_return_type,
-                                             out_has_return)) {
+                                             &block_has_return)) {
                 return false;
             }
-            if (*out_has_return) {
+            if (block_has_return) {
+                *out_has_return = true;
                 return true;
             }
             i = stmt->b - 1;
@@ -22157,11 +22161,13 @@ internal bool sema_infer_block_statements(const Lexer* lexer,
             if (sema->node_type_indices[i] == sema_no_type()) {
                 sema->node_type_indices[i] = sema_builtin_type(sema, STK_Void);
             }
-            // Iterable loops may be empty or exhaust without returning.
+            // Iterable loops may be empty or exhaust without returning. An
+            // unconditional loop that returns satisfies the return check, but
+            // its body may also break, and code after it is still lowered, so
+            // the remaining statements must be typed rather than skipped.
             if (for_info->condition_node_index == U32_MAX &&
                 for_info->iterable_node_index == U32_MAX && loop_has_return) {
                 *out_has_return = true;
-                return true;
             }
             i = body->b - 1;
             continue;
