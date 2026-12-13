@@ -152,12 +152,15 @@ This prints `missing=nil` and then `same=yes`. Printing `pointer` itself
 gives text such as `0x7ffd5a3c1b2c`. The exact address changes from run to
 run, so compare or log addresses rather than relying on a particular value.
 
-`Display` still takes precedence. When a pointer is inserted directly and its
-pointee implements `Display`, the pointer is formatted through it, so
-`{^point}` prints `(3, 4)` for the `Point` above. A `c_string` uses the core
-`Display` implementation and prints its text rather than its address, even
-inside an array. Other pointers inside tuples, arrays and slices, and pointers
-to pointers, show their addresses.
+Interpolation never dereferences a pointer for you, even when the pointee
+implements `Display`. For the `Point` above, `{^point}` prints an address,
+while `{point}` and `{(^point)^}` print `(3, 4)`. Dereference explicitly when
+you want the value. The same holds for pointers inside tuples, arrays and
+slices, and for pointers to pointers.
+
+A `c_string` is the exception because `Display` is implemented for the pointer
+type itself: the core implementation prints its text rather than its address,
+wherever it appears.
 
 Integer formats do not apply to pointers. To choose the digits yourself,
 convert the pointer first: `{pointer.as(usize):016x}` pads the address to

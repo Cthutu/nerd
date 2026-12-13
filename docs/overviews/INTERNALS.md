@@ -2020,7 +2020,9 @@ formatting support, not a constraint-only exception. Explicit implementations us
 normal method resolution. The shared semantic predicate defines the boundary for
 constraints, interpolation and builtin show calls, including builtin aggregates.
 Pointers are builtin-displayable through `nrt_to_string_ptr` (`0x` hex, or
-`nil`). Sema still resolves Display through pointers first. C erases pointees,
+`nil`). Interpolation never dereferences: sema accepts a Display method for a
+pointer operand only when it borrows the operand (`Self` is the pointer type,
+as for `c_string`), not when `show(self: ^T)` matches the pointer directly. C erases pointees,
 so C Display selection compares pointee chains as well as canonical C types;
 otherwise every pointer would match the core `c_string` implementation.
 

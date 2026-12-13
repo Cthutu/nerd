@@ -1,4 +1,5 @@
 -- Pointers interpolate as `0x` plus lowercase hex, or `nil` when null.
+-- Interpolation never dereferences, even when the pointee has Display.
 -- Addresses vary between runs, so the checks compare shapes and identities.
 Point :: plex { x i32 y i32 }
 
@@ -39,7 +40,8 @@ main :: fn () {
     listed := $"{pointers}"
     prn($"{listed[listed.count - 6 ..]} {is_address(listed[1 .. listed.count - 7])}")
     prn($"{is_address(describe(p))} {describe(none)} {p.show() == $"{p}"}")
-    prn($"point={^point} names={names} c={names[0]}")
+    prn($"point={is_address($"{^point}")} value={point} deref={(^point)^}")
+    prn($"names={names} c={names[0]}")
 }
 ¬
 0
@@ -49,7 +51,8 @@ yes yes yes
 none=nil pair=(nil, nil) nil
 , nil] yes
 yes nil yes
-point=(3, 4) names=[a, b] c=a
+point=yes value=(3, 4) deref=(3, 4)
+names=[a, b] c=a
 ¬
 
 ¬

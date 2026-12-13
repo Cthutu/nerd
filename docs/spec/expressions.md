@@ -230,10 +230,10 @@ compile-time string. Runtime interpolations allocate their result from the
 temporary arena, so the result remains valid until `temp_arena.reset()`.
 Primitive values and built-in aggregate values have structural formatting.
 Pointers format as `0x` followed by lowercase hexadecimal digits without
-padding, and a nil pointer formats as `nil`. Explicit `Display` resolution runs
-first: a directly interpolated `^T` uses `T`'s implementation, and `c_string`
-uses the core implementation wherever it appears. Pointers nested in built-in
-aggregates otherwise format as addresses. Other
+padding, and a nil pointer formats as `nil`. Interpolation never dereferences:
+a `^T` operand formats as an address even when `T` implements `Display`. Only a
+`Display` implementation whose `Self` is the pointer type itself, such as the
+core implementation for `c_string`, replaces address formatting. Other
 values may be interpolated when their type implements the canonical
 `core.Display` trait; interpolation calls `Display.show(value)` and inserts the
 returned string.

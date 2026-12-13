@@ -14204,9 +14204,9 @@ bool sema_type_is_builtin_interpolatable(const Sema* sema, u32 type_index)
         return sema_type_is_builtin_interpolatable(
             sema, sema->types[type_index].first_param_type);
     case STK_Pointer:
-        // Pointers display their address (`nil` when null). An explicit
-        // Display implementation, such as core's for `c_string`, or one
-        // reached through the pointee, is still selected first.
+        // Pointers display their address (`nil` when null) and are never
+        // dereferenced. An explicit Display for the pointer type itself,
+        // such as core's for `c_string`, is still selected first.
         return true;
     default:
         return sema_type_is_integer(sema, type_index);
@@ -24665,6 +24665,14 @@ validate_type:
                                                   &found,
                                                   &method)) {
                     return false;
+                }
+                // Interpolation never dereferences: `Display.show` borrows
+                // the operand, so its `Self` must be the operand's own type.
+                // A pointer operand matching `show(self: ^T)` directly would
+                // display the pointee, so it uses address formatting instead.
+                if (found && !method.receiver_ref &&
+                    sema->types[part_type].kind == STK_Pointer) {
+                    found = false;
                 }
                 if (found) {
                     sema->node_method_call_decl_indices[i] = method.decl_index;
