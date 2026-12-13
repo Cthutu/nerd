@@ -5,11 +5,6 @@ Confirmed compiler bugs take priority. Track reproductions and fixes in
 [learning guide](docs/learn/README.md), [specs](docs/spec/README.md) and subsystem docs;
 completed plans remain in Git history.
 
-## Confirmed compiler follow-ups
-
-- Repair associated calls through `Self` inside generic impl functions. A
-  minimal reproduction is in [compiler issues](docs/compiler-issues.md).
-
 ## Active Standard-Library Work
 
 ### Kerberos and integration

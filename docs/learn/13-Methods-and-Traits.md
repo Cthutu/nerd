@@ -124,6 +124,10 @@ The parameter is available in member signatures and bodies.
 
 The example calls `init` through the concrete alias `IntCell`. You can also
 write `Cell[i32].init(40)` directly; both select the same concrete type.
+Inside the implementation, `Self` also names the target in expressions, so one
+associated function can call another as `Self.init(value)`. In a generic
+implementation that call reaches the same concrete instance, such as
+`Cell[i32]`, as `Cell[T].init(value)` would.
 
 A method can also declare its own type parameters, independently of whether
 its receiver type is generic:

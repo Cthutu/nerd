@@ -209,7 +209,10 @@ accept the explicit target. Unrelated functions are diagnosed at their
 declaration even if unused, including in trait implementations after signature
 validation. Layout equality with another record does not establish ownership.
 
-Associated factory calls infer generic parameters from arguments before
+Inside an impl body, `Self` in expression position names the impl target, so
+`Self.factory(...)` is an associated call on that target. In a generic impl it
+resolves per instantiation to the substituted target, matching the explicit
+`Target[T].factory(...)` spelling, which generic function bodies may also use. Associated factory calls infer generic parameters from arguments before
 validating their substituted signatures. Arguments requiring contextual casts
 are deferred until other arguments supply their types.
 

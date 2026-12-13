@@ -121,6 +121,9 @@ internal bool sema_try_resolve_qualified_type_node(const Lexer* lexer,
                                                    Sema*        sema,
                                                    u32          node_index,
                                                    u32*         out_type_index);
+internal bool sema_node_is_inside_generic_impl(const Ast* ast, u32 node_index);
+internal bool sema_node_is_inside_generic_function(const Ast* ast,
+                                                   u32        node_index);
 internal void sema_collect_generic_arg_nodes(const Ast* ast,
                                              u32        node_index,
                                              Array(u32) * out_nodes);
@@ -3066,6 +3069,28 @@ internal bool sema_try_eval_integer_constant(const Lexer* lexer,
             // uninstantiated generic receiver while probing for constants.
             if (string_eq(lex_symbol(lexer, node->b), s("size"))) {
                 return false;
+            }
+            // A generic template is probed before any instance binds its
+            // parameters, so `Self.f` and `Box[T].f` have no concrete owner
+            // yet. Resolving them here would report `T` (or `Self`) as unknown
+            // even though each instantiation checks the call correctly.
+            if (sema_current_type_substitution(lexer).count == 0 &&
+                (sema_node_is_inside_generic_impl(ast, node_index) ||
+                 sema_node_is_inside_generic_function(ast, node_index))) {
+                u32 owner = node->a;
+                while (owner < array_count(ast->nodes) &&
+                       (ast->nodes[owner].kind == AK_Expression ||
+                        ast->nodes[owner].kind == AK_Statement)) {
+                    owner = ast->nodes[owner].a;
+                }
+                if (owner < array_count(ast->nodes) &&
+                    (ast->nodes[owner].kind == AK_Index ||
+                     ast->nodes[owner].kind == AK_TypeApply ||
+                     (ast->nodes[owner].kind == AK_SymbolRef &&
+                      string_eq(lex_symbol(lexer, ast->nodes[owner].a),
+                                s("Self"))))) {
+                    return false;
+                }
             }
             u32 qualified_type = sema_no_type();
             if (!sema_try_resolve_type_symbol(
@@ -13511,6 +13536,34 @@ internal bool sema_try_resolve_type_symbol(const Lexer* lexer,
     if (node->kind != AK_SymbolRef ||
         sema->node_local_indices[node_index] != sema_no_local()) {
         return false;
+    }
+
+    // `Self` in expression position (for example `Self.zero()`) names the
+    // enclosing impl's target type. Resolve it through the impl target under
+    // the current substitution so generic impls see their concrete instance.
+    if (string_eq(lex_symbol(lexer, node->a), s("Self")) &&
+        sema_enclosing_impl_node_index(ast, node_index) != U32_MAX) {
+        // Probes such as constant folding run over a generic impl's template
+        // before any instance binds its parameters. `Self` has no concrete
+        // type there, and this is a "try" path, so decline without reporting.
+        if (sema_node_is_inside_generic_impl(ast, node_index) &&
+            sema_current_type_substitution(lexer).count == 0) {
+            return false;
+        }
+        u32 self_type = sema_no_type();
+        if (!sema_resolve_type_node_ex(lexer,
+                                       ast,
+                                       sema,
+                                       node_index,
+                                       sema_current_type_substitution(lexer),
+                                       &self_type) ||
+            self_type == sema_no_type()) {
+            return false;
+        }
+        sema->node_is_type_expr[node_index] = true;
+        sema->node_type_indices[node_index] = self_type;
+        *out_type_index                     = self_type;
+        return true;
     }
 
     u32 decl_index = sema_find_decl(sema, node->a);

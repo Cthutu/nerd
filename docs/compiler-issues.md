@@ -177,7 +177,7 @@ fixed, variable and field-rooted nested indices work with every compound
 operator. `arrays.t` (`nested-indexed-compound-assignment`) and the
 `nested-indexed-compound.f` format fixture guard the behaviour.
 
-## Open: associated calls through Self inside generic impl functions
+## Fixed: associated calls through Self inside impl functions
 
 ```nerd
 Cell :: plex [T] { value T }
@@ -191,10 +191,19 @@ main :: fn () {
 }
 ```
 
-The call reports unknown `Self`; spelling `Cell[T].zero()` inside `make` instead
-reports unknown `T`. Concrete associated calls from callers work. Maths factory
-bodies construct their result directly and do not depend on this unresolved
-compiler behaviour.
+The call reported unknown `Self`; spelling `Cell[T].zero()` inside `make`
+instead reported unknown `T`. Concrete associated calls from callers worked.
+`Self` in expression position was never resolved as a type, so non-generic
+impls failed the same way. Separately, the constant-folding probe for enum
+variants resolved `Self.f`/`Cell[T].f` over generic templates before any
+instance bound `T`, and its "try" path reported the failure as an error; this
+also broke `Cell[T].zero()` inside generic functions.
+
+Type-symbol resolution now maps `Self` inside an impl to the target type under
+the active substitution, and the folding probe declines `Self` and applied-type
+owners in uninstantiated generic bodies. Case
+`372-self-associated-calls-in-impls` in `methods.t` covers generic and inherent
+impls, several instances, the explicit `Cell[T]` spelling and a generic function.
 
 
 ## Fixed: formatter wraps long source-test names into invalid syntax

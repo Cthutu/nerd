@@ -779,3 +779,71 @@ main :: fn () -> i32 {
 ¬
 
 ¬
+
+=== case: 372-self-associated-calls-in-impls ===
+-- `Self.f()` names the enclosing impl's target inside both inherent and generic
+-- impls, and each generic instance resolves it to its own concrete type.
+Cell :: plex [T] {
+    value T
+}
+
+impl [T] Cell[T] {
+    zero :: fn () -> Self {
+        return { value: 0 }
+    }
+
+    wrap :: fn (value: T) -> Self {
+        return { value }
+    }
+
+    make :: fn (_value: T) -> Self {
+        return Self.zero()
+    }
+
+    copy :: fn (self: Self) -> Self {
+        return Self.wrap(self.value)
+    }
+
+    spelled :: fn () -> Self {
+        return Cell[T].zero()
+    }
+}
+
+Counter :: plex {
+    value i32
+}
+
+impl Counter {
+    new :: fn (value: i32) -> Self {
+        return { value }
+    }
+
+    twice :: fn (value: i32) -> Self {
+        return Self.new(value * 2)
+    }
+}
+
+make_cell :: fn [T] () -> Cell[T] {
+    return Cell[T].zero()
+}
+
+main :: fn () -> i32 {
+    whole := Cell[i32].make(42)
+    real := Cell[f64].make(1.5)
+    copied := Cell[i64].wrap(7).copy()
+    spelled := Cell[u8].spelled()
+    generic := make_cell[i16]()
+    assert whole.value == 0
+    assert real.value == 0.0
+    assert copied.value == 7
+    assert spelled.value == 0
+    assert generic.value == 0
+    return Counter.twice(21).value
+}
+¬
+42
+¬
+
+¬
+
+¬
