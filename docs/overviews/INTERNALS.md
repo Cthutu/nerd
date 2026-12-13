@@ -2019,6 +2019,10 @@ Builtin `.show()` lowers to a single-argument HIR interpolation; this is callabl
 formatting support, not a constraint-only exception. Explicit implementations use
 normal method resolution. The shared semantic predicate defines the boundary for
 constraints, interpolation and builtin show calls, including builtin aggregates.
+Pointers are builtin-displayable through `nrt_to_string_ptr` (`0x` hex, or
+`nil`). Sema still resolves Display through pointers first. C erases pointees,
+so C Display selection compares pointee chains as well as canonical C types;
+otherwise every pointer would match the core `c_string` implementation.
 
 Condition-only presence conversions accept optional/result values in logical
 operators, chains and guards. LLVM extracts the success/presence tag, including

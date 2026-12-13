@@ -1733,6 +1733,36 @@ DEF_TO_STRING_INT(usize, uintptr_t, false)
 DEF_TO_STRING_FLOAT(f32, float)
 DEF_TO_STRING_FLOAT(f64, double)
 
+// Pointers display as `0x` followed by lowercase hexadecimal digits, without
+// leading zeroes, so the text matches the usual debugger notation. A null
+// pointer displays as `nil`, matching the language's spelling of no address.
+void nrt_to_string_ptr(NerdString* out, const void* value)
+{
+    static _Thread_local u8 buffer[2 + 2 * sizeof(uintptr_t) + 1];
+    if (out == NULL) {
+        return;
+    }
+    if (value == NULL) {
+        *out = (NerdString){.data = (u8*)"nil", .count = 3};
+        return;
+    }
+    uintptr_t address = (uintptr_t)value;
+    u8        reversed[2 * sizeof(uintptr_t)];
+    size_t    count = 0;
+    do {
+        reversed[count++] = (u8)"0123456789abcdef"[address & 15];
+        address >>= 4;
+    } while (address != 0);
+    size_t cursor    = 0;
+    buffer[cursor++] = '0';
+    buffer[cursor++] = 'x';
+    while (count != 0) {
+        buffer[cursor++] = reversed[--count];
+    }
+    buffer[cursor] = '\0';
+    *out           = (NerdString){.data = buffer, .count = cursor};
+}
+
 #if defined(NRT_LINUX_RAW_SYSCALLS)
 static int g_nrt_stdin_pushback = -1;
 static atomic_flag g_nrt_stdin_lock = ATOMIC_FLAG_INIT;

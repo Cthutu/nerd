@@ -8276,6 +8276,8 @@ internal string llvm_string_helper_suffix(const Sema* sema, u32 type_index)
         return s("isize");
     case STK_Usize:
         return s("usize");
+    case STK_Pointer:
+        return s("ptr");
     default:
         return (string){0};
     }
@@ -19176,6 +19178,7 @@ internal void llvm_render_string_runtime_declarations(StringBuilder* sb)
         {"void", "nrt_string_builder_append_integer", "i64, i32, i32"},
         {"void", "nrt_to_string_isize", "ptr, i64"},
         {"void", "nrt_to_string_usize", "ptr, i64"},
+        {"void", "nrt_to_string_ptr", "ptr, ptr"},
         {"void", "nrt_to_string_f32", "ptr, float"},
         {"void", "nrt_to_string_f64", "ptr, double"},
     };

@@ -1893,6 +1893,25 @@ internal u32 cgen_translate_type(CGen* c, u32 module, u32 type)
     return U32_MAX;
 }
 
+// C types erase pointees, so every pointer shares one canonical type. Display
+// selection must still tell `^i32` from `c_string` (`^i8`), so pointer types
+// match only when their pointee chains match as well.
+internal bool cgen_display_type_matches(CGen* c, u32 lhs, u32 rhs)
+{
+    for (u32 depth = 0; depth < 64; ++depth) {
+        if (cgen_canonical(c, lhs) != cgen_canonical(c, rhs)) {
+            return false;
+        }
+        if (cgen_kind(c, lhs) != STK_Pointer ||
+            cgen_kind(c, rhs) != STK_Pointer) {
+            return true;
+        }
+        lhs = cgen_type(c, lhs)->first_param_type;
+        rhs = cgen_type(c, rhs)->first_param_type;
+    }
+    return false;
+}
+
 internal void cgen_display(CGen* c, CValue value, u32 depth)
 {
     if (depth > 64) {
@@ -1912,10 +1931,11 @@ internal void cgen_display(CGen* c, CValue value, u32 depth)
         if (fn->kind != STK_Function || fn->param_count != 1 ||
             cgen_kind(c, fn->return_type) != STK_String ||
             cgen_kind(c, cgen_field_type(c, d->type_index, 0)) != STK_Pointer ||
-            cgen_canonical(c,
-                           cgen_type(c, cgen_field_type(c, d->type_index, 0))
-                               ->first_param_type) !=
-                cgen_canonical(c, value.type)) {
+            !cgen_display_type_matches(
+                c,
+                cgen_type(c, cgen_field_type(c, d->type_index, 0))
+                    ->first_param_type,
+                value.type)) {
             continue;
         }
         cstr name = cgen_symbol(c, d->symbol_handle);
@@ -1984,15 +2004,15 @@ internal void cgen_display(CGen* c, CValue value, u32 depth)
         cstr name = k == STK_Bool                           ? "bool"
                     : k == STK_F32                          ? "f32"
                     : k == STK_F64 || k == STK_UntypedFloat ? "f64"
-                    : k == STK_U64 || k == STK_Usize || k == STK_Pointer
-                        ? "u64"
-                        : "i64";
+                    : k == STK_U64 || k == STK_Usize        ? "u64"
+                    : k == STK_Pointer                      ? "ptr"
+                                                            : "i64";
         cstr str  = CF("ncg_str%u", c->next++);
         CGEN_OUT("NerdString %s={0}; nrt_to_string_%s(&%s,%s);\n",
                  str,
                  name,
                  str,
-                 k == STK_Pointer ? CF("(uintptr_t)%s", value.text)
+                 k == STK_Pointer ? CF("(const void*)%s", value.text)
                                   : value.text);
         value.text = str;
     }

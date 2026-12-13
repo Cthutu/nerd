@@ -14203,6 +14203,11 @@ bool sema_type_is_builtin_interpolatable(const Sema* sema, u32 type_index)
     case STK_DynamicArray:
         return sema_type_is_builtin_interpolatable(
             sema, sema->types[type_index].first_param_type);
+    case STK_Pointer:
+        // Pointers display their address (`nil` when null). An explicit
+        // Display implementation, such as core's for `c_string`, or one
+        // reached through the pointee, is still selected first.
+        return true;
     default:
         return sema_type_is_integer(sema, type_index);
     }

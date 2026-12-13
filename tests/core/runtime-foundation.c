@@ -95,6 +95,29 @@ static void check_integers(void)
     }
 }
 
+// Pointers display as `0x` plus lowercase hex without padding, or `nil`.
+static void check_pointers(void)
+{
+    NerdString actual;
+    nrt_to_string_ptr(&actual, NULL);
+    CHECK(actual.count == 3 && memcmp(actual.data, "nil", 3) == 0);
+    nrt_to_string_ptr(NULL, NULL);
+    uintptr_t bits = 1;
+    for (size_t i = 0; i < 2048; ++i) {
+        char expected[64];
+        int  length = snprintf(
+            expected, sizeof(expected), "0x%llx", (unsigned long long)bits);
+        nrt_to_string_ptr(&actual, (const void*)bits);
+        CHECK(actual.count == (size_t)length);
+        CHECK(memcmp(actual.data, expected, actual.count) == 0);
+        CHECK(actual.data[actual.count] == 0);
+        // Keep the next address non-null so every iteration exercises hex.
+        bits = (uintptr_t)(bits * UINT64_C(6364136223846793005) + 1) | 1;
+    }
+    nrt_to_string_ptr(&actual, (const void*)UINTPTR_MAX);
+    CHECK(actual.count == 2 + 2 * sizeof(uintptr_t));
+}
+
 static void check_mapping(void)
 {
     size_t         page   = nrt_page_size();
@@ -138,6 +161,7 @@ int main(void)
 {
     check_bytes();
     check_integers();
+    check_pointers();
     check_mapping();
     check_variadic(0, 42, UINT64_MAX, 1.25);
 #ifndef NDEBUG

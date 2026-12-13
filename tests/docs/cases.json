@@ -346,6 +346,14 @@
     "stdout": "point=(3, 4)\n"
   },
   {
+    "chapter": "14-String-Interpolation.md",
+    "section": "Pointers",
+    "block": 1,
+    "command": "run",
+    "status": 0,
+    "stdout": "missing=nil\nsame=yes\n"
+  },
+  {
     "chapter": "23-Building-and-Configuring-Programs.md",
     "section": "A small multi-module program",
     "block": 2,

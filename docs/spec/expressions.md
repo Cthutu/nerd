@@ -228,7 +228,12 @@ default-initialised by semantic analysis only when the literal includes `...`.
 Interpolated strings type as `string`. Literal-only interpolations can fold to a
 compile-time string. Runtime interpolations allocate their result from the
 temporary arena, so the result remains valid until `temp_arena.reset()`.
-Primitive values and built-in aggregate values have structural formatting. Other
+Primitive values and built-in aggregate values have structural formatting.
+Pointers format as `0x` followed by lowercase hexadecimal digits without
+padding, and a nil pointer formats as `nil`. Explicit `Display` resolution runs
+first: a directly interpolated `^T` uses `T`'s implementation, and `c_string`
+uses the core implementation wherever it appears. Pointers nested in built-in
+aggregates otherwise format as addresses. Other
 values may be interpolated when their type implements the canonical
 `core.Display` trait; interpolation calls `Display.show(value)` and inserts the
 returned string.
@@ -239,7 +244,7 @@ one character. Width is a decimal minimum field width no greater than 1024.
 The first `0` requests zero padding; otherwise padding is spaces. Signed values
 use a sign and magnitude in every base, including the minimum signed integer;
 the sign precedes zero padding. Formatting never truncates digits. Non-integer
-operands and unsupported format syntax are diagnosed. Each hole evaluates once,
+operands, including pointers, and unsupported format syntax are diagnosed. Each hole evaluates once,
 in source order, including inside nested interpolation and continuations.
 Constant operands and runtime operands follow the same formatting rules.
 

@@ -23,8 +23,8 @@ main :: fn () {
 
 This prints `answer=42, enabled=yes`. The result of interpolation is an
 ordinary `string`. Interpolation does not print it; `prn` does the printing.
-Integer and floating-point values, booleans, and strings have built-in text
-formatting. This syntax does not use C's `%d` or `%s` format placeholders.
+Integer and floating-point values, booleans, strings, and pointers have
+built-in text formatting. This syntax does not use C's `%d` or `%s` format placeholders.
 
 Braces contain expressions, rather than only variable names:
 
@@ -132,6 +132,36 @@ The pointer receiver avoids copying a value merely to display it.
 Built-in formatting types also satisfy the core `Display` trait, so they can
 be passed to generic functions constrained by `Display`, as in Chapter 13.
 For example, `describe(42)` uses the same integer representation as interpolation.
+
+## Pointers
+
+A pointer is shown as its address, written as `0x` followed by lowercase
+hexadecimal digits. A nil pointer is shown as `nil`:
+
+```nerd
+main :: fn () {
+    value := 42
+    pointer := ^value
+    missing: ^i32 = nil
+    prn($"missing={missing}")
+    prn($"same={$"{pointer}" == $"{^value}"}")
+}
+```
+
+This prints `missing=nil` and then `same=yes`. Printing `pointer` itself
+gives text such as `0x7ffd5a3c1b2c`. The exact address changes from run to
+run, so compare or log addresses rather than relying on a particular value.
+
+`Display` still takes precedence. When a pointer is inserted directly and its
+pointee implements `Display`, the pointer is formatted through it, so
+`{^point}` prints `(3, 4)` for the `Point` above. A `c_string` uses the core
+`Display` implementation and prints its text rather than its address, even
+inside an array. Other pointers inside tuples, arrays and slices, and pointers
+to pointers, show their addresses.
+
+Integer formats do not apply to pointers. To choose the digits yourself,
+convert the pointer first: `{pointer.as(usize):016x}` pads the address to
+sixteen hexadecimal digits.
 
 ## Compile-time interpolation
 
