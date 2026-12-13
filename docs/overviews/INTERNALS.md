@@ -318,6 +318,12 @@ assignment destinations, collection views, tag-only inspections, and pointer
 method receivers borrow storage instead. Aggregate containment stops at pointers and views; fresh
 construction and fresh function results remain valid. Pattern binders are also
 checked because extraction can introduce implicit loads without value AST nodes.
+
+A local initialised from a call that returns no value (`x := f()` where `f` has
+no `-> Type`) produces diagnostic 0371 instead of the generic 0306 "invalid
+variable type `void`". `sema_call_definition` traces the callee (top-level,
+imported, FFI, nested or method) to its declaration, and the diagnostic shows
+the signature as a second snippet via `error_add_definition`.
 Both backends consume the same checked HIR; no arena move or runtime ownership
 tracking is introduced. C emission compares enum value patterns by tag, matching
 LLVM; it does not generate equality for unrelated, potentially noncomparable

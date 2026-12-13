@@ -233,6 +233,14 @@ bool error_0303_unknown_type_with_private_modules(NerdSource    source,
                                                   const string* modules,
                                                   u32           module_count);
 bool error_0370_arena_copy(NerdSource source, ErrorSpan span);
+bool error_0371_variable_from_void_call(NerdSource source,
+                                        ErrorSpan  variable_span,
+                                        ErrorSpan  call_span,
+                                        string     variable,
+                                        string     callee,
+                                        NerdSource definition_source,
+                                        ErrorSpan  definition_span,
+                                        ErrorSpan  definition_extent);
 
 bool error_0304_type_mismatch(NerdSource source,
                               ErrorSpan  span,
@@ -529,9 +537,15 @@ typedef struct {
     string       message;
 } ErrorRef;
 
+// A definition elsewhere in the program that helps explain an error, such as
+// the declaration of a type or function.  Normal rendering prints it as a
+// second snippet under its own `note:`.  `span` is marked with `~`; `extent`
+// is the whole region to show (for example a multi-line function signature).
+// An empty extent shows just the lines that `span` touches.
 typedef struct {
     NerdSource source;
     ErrorSpan  span;
+    ErrorSpan  extent;
     string     message;
 } ErrorDefinition;
 
@@ -558,6 +572,12 @@ void              error_add_type_definition(ErrorInfo* info,
                                             string     name,
                                             NerdSource source,
                                             ErrorSpan  span);
+void              error_add_definition(ErrorInfo* info,
+                                       NerdSource source,
+                                       ErrorSpan  span,
+                                       ErrorSpan  extent,
+                                       cstr       format,
+                                       ...);
 bool              error_source_for_span(NerdSource  source,
                                         ErrorSpan   span,
                                         NerdSource* out_source,

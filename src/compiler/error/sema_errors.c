@@ -179,6 +179,49 @@ bool error_0370_arena_copy(NerdSource source, ErrorSpan span)
     return false;
 }
 
+//------------------------------------------------------------------------------
+// Report a variable initialised from a call to a function that returns no
+// value.  The function's signature is shown as a second snippet so the missing
+// `-> Type` is visible without opening the other file.
+
+bool error_0371_variable_from_void_call(NerdSource source,
+                                        ErrorSpan  variable_span,
+                                        ErrorSpan  call_span,
+                                        string     variable,
+                                        string     callee,
+                                        NerdSource definition_source,
+                                        ErrorSpan  definition_span,
+                                        ErrorSpan  definition_extent)
+{
+    ErrorInfo error = error_init(
+        source, call_span, "`" STRINGP "` returns no value", STRINGV(callee));
+    error_add_reference(
+        &error, ERROR_REF_PRIMARY, call_span, "This call produces no value");
+    error_add_reference(&error,
+                        ERROR_REF_SECONDARY,
+                        variable_span,
+                        "`" STRINGP "` needs a value to store",
+                        STRINGV(variable));
+    if (definition_span.end > definition_span.start) {
+        error_add_definition(&error,
+                             definition_source,
+                             definition_span,
+                             definition_extent,
+                             "`" STRINGP "` is defined here",
+                             STRINGV(callee));
+    }
+    error_add_note(&error,
+                   "Functions written without `-> Type` return no value.");
+    error_add_help(&error,
+                   "Add `-> Type` to the declaration of `" STRINGP
+                   "` if it returns something, or call it as a statement "
+                   "without assigning it to `" STRINGP "`.",
+                   STRINGV(callee),
+                   STRINGV(variable));
+    error_render(&error);
+    return false;
+}
+
 bool error_0304_type_mismatch(NerdSource source,
                               ErrorSpan  span,
                               string     expected_type,
@@ -480,10 +523,11 @@ bool error_0306_invalid_variable_type(NerdSource source,
     error_add_reference(&error,
                         ERROR_REF_PRIMARY,
                         span,
-                        "This variable type is not supported yet");
+                        "Variables cannot hold values of this type");
     error_add_help(&error,
-                   "Variables may use concrete integer, `bool`, `string`, "
-                   "`f32`, or `f64` types.");
+                   "Give the variable a concrete storage type such as a "
+                   "number, `bool`, `string`, pointer, array, slice, "
+                   "tuple, optional, or user-defined type.");
     error_add_type_definitions(&error, type_name);
     error_render(&error);
     return false;

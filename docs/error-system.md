@@ -163,10 +163,26 @@ The same `ErrorInfo` can be rendered in three modes:
 - `ERROR_RENDER_DIAGNOSTICS`
   JSON diagnostics consumed by the LSP path.
 
-Normal terminal output uses bold cyan for every `note:` prefix, including
-notes that point to a definition in another source file, and for `help:`
-prefixes. Definition locations keep their file, line and column after the
-message. Structured JSON and LSP diagnostics retain the same uncoloured data.
+Normal terminal output uses bold cyan for every `note:` prefix and for `help:`
+prefixes. A definition attached to an error (`ErrorDefinition`, added with
+`error_add_type_definition` or `error_add_definition`) renders as its own
+`note:` followed by a second code snippet with its own `-->` location, which
+may be in another source file. The definition's name is marked with `~`, and
+every line of its `extent` is shown, so a multi-line function signature appears
+in full (very long extents keep their first and last lines around a divider):
+
+```text
+note: `create_window` is defined here
+ --> src/main.n:7:5
+  |
+7 |     create_window (width  : i32,
+  |     ~~~~~~~~~~~~~
+8 |                    height : i32)
+  |
+```
+
+Structured JSON and LSP diagnostics report each definition as a secondary
+reference or related location with its own file, line and column.
 
 This is the key architectural choice: the structured error is the source of
 truth, and each consumer gets a different projection of it.

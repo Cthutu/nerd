@@ -68,6 +68,48 @@ void error_add_type_definition(ErrorInfo* info,
         }));
 }
 
+//------------------------------------------------------------------------------
+// Attach a general definition (such as a function signature) to an error.
+// Both spans are mapped back to their original part files, so a definition in
+// a folder module reports the file the user actually wrote.
+
+void error_add_definition(ErrorInfo* info,
+                          NerdSource source,
+                          ErrorSpan  span,
+                          ErrorSpan  extent,
+                          cstr       format,
+                          ...)
+{
+    NerdSource mapped_source;
+    ErrorSpan  mapped_span;
+    error_source_for_span(source, span, &mapped_source, &mapped_span);
+
+    // The extent must land in the same file as the marked span; otherwise
+    // fall back to showing only the marked lines.
+    ErrorSpan mapped_extent = {0};
+    if (extent.end > extent.start) {
+        NerdSource extent_source;
+        ErrorSpan  extent_span;
+        error_source_for_span(source, extent, &extent_source, &extent_span);
+        if (string_eq(extent_source.source_path, mapped_source.source_path)) {
+            mapped_extent = extent_span;
+        }
+    }
+
+    va_list args;
+    va_start(args, format);
+    string message = string_formatv(error_message_arena(), format, args);
+    va_end(args);
+
+    array_push(info->definitions,
+               ((ErrorDefinition){
+                   .source  = mapped_source,
+                   .span    = mapped_span,
+                   .extent  = mapped_extent,
+                   .message = message,
+               }));
+}
+
 ErrorContext* error_context_select(ErrorContext* context)
 {
     ErrorContext* previous = g_error_current;

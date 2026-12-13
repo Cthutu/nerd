@@ -28,6 +28,16 @@ error: Type mismatch: expected `First`, found `Second`
 7 |     first(^value)
 8 |     second(^value)
   |
-note: Type `First` is defined here (293-check-conflicting-plex-context.input.n:1:1)
-note: Type `Second` is defined here (293-check-conflicting-plex-context.input.n:2:1)
+note: Type `First` is defined here
+ --> 293-check-conflicting-plex-context.input.n:1:1
+  |
+1 | First :: plex { value f32 }
+  | ~~~~~
+  |
+note: Type `Second` is defined here
+ --> 293-check-conflicting-plex-context.input.n:2:1
+  |
+2 | Second :: plex { value f64 }
+  | ~~~~~~
+  |
 help: Change the expression or annotation so both sides use the same type.

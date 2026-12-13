@@ -3969,6 +3969,145 @@ internal bool sema_imported_decl_source(Sema*           sema,
     return false;
 }
 
+//------------------------------------------------------------------------------
+// Locate the definition of the function a call refers to, so that diagnostics
+// can show its signature as a second snippet.  On success the out parameters
+// give the source the definition lives in, the span of its name, and the
+// extent of its signature from the name to the closing `)` of the parameter
+// list.  Returns false when the callee cannot be traced to a declaration (for
+// example a function value held in a variable).
+
+typedef struct {
+    NerdSource source;
+    ErrorSpan  name_span;
+    ErrorSpan  extent;
+    string     name;
+} SemaCallDefinition;
+
+internal void sema_signature_extent(const Lexer*        lexer,
+                                    u32                 name_token,
+                                    SemaCallDefinition* out)
+{
+    out->extent = out->name_span;
+    u32 count   = (u32)array_count(lexer->tokens);
+    i32 depth   = 0;
+    for (u32 i = name_token + 1; i < count && i < name_token + 4096; ++i) {
+        TokenKind kind = lexer->tokens[i].kind;
+        if (depth == 0 && (kind == TK_LBrace || kind == TK_EOF)) {
+            // Reached the body (or the end) without a parameter list.
+            return;
+        }
+        if (kind == TK_LParen) {
+            ++depth;
+        } else if (kind == TK_RParen && --depth == 0) {
+            out->extent.end = lex_token_end_offset(lexer, &lexer->tokens[i]);
+            return;
+        }
+    }
+}
+
+internal bool sema_decl_call_definition(const Lexer*        lexer,
+                                        const Ast*          ast,
+                                        Sema*               sema,
+                                        u32                 decl_index,
+                                        SemaCallDefinition* out)
+{
+    if (decl_index == sema_no_decl() ||
+        decl_index >= array_count(sema->decls)) {
+        return false;
+    }
+
+    // Follow imports and re-exports to the module that owns the definition.
+    const SemaDecl* decl = &sema->decls[decl_index];
+    for (u32 depth = 0; depth < 64; ++depth) {
+        if (!sema_imported_decl_source(
+                sema, decl, &lexer, &ast, &sema, &decl_index)) {
+            break;
+        }
+        decl = &sema->decls[decl_index];
+    }
+    if (decl->bind_node_index == sema_no_decl()) {
+        return false;
+    }
+
+    const AstNode* bind       = &ast->nodes[decl->bind_node_index];
+    u32            name_token = bind->kind == AK_FfiDef
+                                    ? ast->ffi_infos[bind->a].symbol_token_index
+                                    : bind->token_index;
+    out->source               = lexer->source;
+    out->name_span            = sema_token_span(lexer, name_token);
+    out->name                 = lex_symbol(lexer, decl->symbol_handle);
+    sema_signature_extent(lexer, name_token, out);
+    return true;
+}
+
+internal bool sema_call_definition(const Lexer*        lexer,
+                                   const Ast*          ast,
+                                   Sema*               sema,
+                                   u32                 call_node_index,
+                                   SemaCallDefinition* out)
+{
+    const AstNode* call = &ast->nodes[call_node_index];
+    if (call->kind != AK_Call) {
+        return false;
+    }
+
+    // Method calls record the selected method declaration on the call node.
+    u32            callee_index = sema_unwrap_expr_node(ast, call->a);
+    const AstNode* callee       = &ast->nodes[callee_index];
+    if (call_node_index < array_count(sema->node_method_call_decl_indices) &&
+        sema->node_method_call_decl_indices[call_node_index] !=
+            sema_no_decl()) {
+        if (!sema_decl_call_definition(
+                lexer,
+                ast,
+                sema,
+                sema->node_method_call_decl_indices[call_node_index],
+                out)) {
+            return false;
+        }
+        // Methods are stored under a mangled name; report the name the user
+        // wrote at the call site instead.
+        if (callee->kind == AK_Field) {
+            out->name = lex_symbol(lexer, callee->b);
+        }
+        return true;
+    }
+
+    // Nested functions are locals rather than top-level declarations.
+    if (callee->kind == AK_SymbolRef &&
+        callee_index < array_count(sema->node_local_indices) &&
+        sema->node_local_indices[callee_index] != sema_no_local()) {
+        const SemaLocal* local =
+            &sema->locals[sema->node_local_indices[callee_index]];
+        if (local->kind != SLK_Function) {
+            return false;
+        }
+        u32 name_token = local->decl_token_index;
+        if (name_token == U32_MAX) {
+            if (local->decl_node_index == sema_no_decl()) {
+                return false;
+            }
+            name_token = ast->nodes[local->decl_node_index].token_index;
+        }
+        out->source    = lexer->source;
+        out->name_span = sema_token_span(lexer, name_token);
+        out->name      = lex_symbol(lexer, local->symbol_handle);
+        sema_signature_extent(lexer, name_token, out);
+        return true;
+    }
+
+    // Top-level and module-qualified functions resolve to a declaration.
+    u32 decl_index = sema_no_decl();
+    if (callee_index < array_count(sema->node_decl_indices)) {
+        decl_index = sema->node_decl_indices[callee_index];
+    }
+    if (decl_index == sema_no_decl() && callee->kind == AK_SymbolRef) {
+        decl_index = sema_find_decl(sema, ast_get_symbol(callee));
+    }
+    return sema_decl_call_definition(lexer, ast, sema, decl_index, out);
+}
+
 internal bool
 sema_known_call_signature_ex(const Lexer*            lexer,
                              const Ast*              ast,
@@ -28455,6 +28594,36 @@ validate_type:
                         lexer->source,
                         sema_node_span(lexer, &ast->nodes[on_node_index]),
                         sema_node_span(lexer, &ast->nodes[block_node_index]));
+                }
+
+                // `x := f()` where `f` returns nothing: name the function and
+                // show its signature rather than reporting a `void` variable.
+                u32 value_index =
+                    sema_unwrap_expr_node(ast, local->value_node_index);
+                if (sema->types[type_index].kind == STK_Void &&
+                    ast->nodes[value_index].kind == AK_Call) {
+                    SemaCallDefinition definition = {0};
+                    bool               found      = sema_call_definition(
+                        lexer, ast, sema, value_index, &definition);
+                    const AstNode* callee = &ast->nodes[sema_unwrap_expr_node(
+                        ast, ast->nodes[value_index].a)];
+                    string         callee_name = s("this function");
+                    if (found) {
+                        callee_name = definition.name;
+                    } else if (callee->kind == AK_SymbolRef) {
+                        callee_name = lex_symbol(lexer, ast_get_symbol(callee));
+                    } else if (callee->kind == AK_Field) {
+                        callee_name = lex_symbol(lexer, callee->b);
+                    }
+                    return error_0371_variable_from_void_call(
+                        lexer->source,
+                        sema_local_span(lexer, ast, local),
+                        sema_node_span(lexer, callee),
+                        lex_symbol(lexer, local->symbol_handle),
+                        callee_name,
+                        definition.source,
+                        definition.name_span,
+                        definition.extent);
                 }
                 return error_0306_invalid_variable_type(
                     lexer->source,

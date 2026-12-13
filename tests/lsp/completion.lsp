@@ -1850,7 +1850,7 @@ main :: fn () {}
                   }
                 }
               },
-              "message": "help: Variables may use concrete integer, `bool`, `string`, `f32`, or `f64` types."
+              "message": "help: Give the variable a concrete storage type such as a number, `bool`, `string`, pointer, array, slice, tuple, optional, or user-defined type."
             }
           ]
         }

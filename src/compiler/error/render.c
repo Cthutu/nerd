@@ -576,6 +576,100 @@ internal void error_print_snippet(const ErrorInfo* error_info)
 }
 
 //------------------------------------------------------------------------------
+// Print a definition as its own `note:` with a second code snippet, e.g.
+//
+//     note: `f` is defined here
+//      --> src/lib.n:3:1
+//       |
+//     3 | f :: fn (a: i32)
+//       | ~
+//       |
+//
+// The definition's name is marked with `~`, and every line of its extent is
+// shown so that multi-line signatures appear in full.  Very long extents keep
+// their first and last lines with a divider in between.
+
+#define ERROR_DEFINITION_MAX_LINES 12
+
+internal void error_print_definition(const ErrorInfo*       error_info,
+                                     const ErrorDefinition* def)
+{
+    u32  line = 0, column = 0;
+    bool located =
+        lex_offset_to_line_col(def->source, def->span.start, &line, &column);
+    error_output_line("%snote:%s " STRINGP,
+                      ANSI_BOLD_CYAN,
+                      ANSI_RESET,
+                      STRINGV(def->message));
+    if (!located || def->source.source.count == 0) {
+        error_output_line(" --> " STRINGP, STRINGV(def->source.source_path));
+        return;
+    }
+    error_output_line(" --> " STRINGP ":%u:%u",
+                      STRINGV(def->source.source_path),
+                      line + 1,
+                      column + 1);
+
+    // Work out which lines to show: the extent if there is one, otherwise just
+    // the lines touched by the marked span.
+    ErrorSpan extent =
+        def->extent.end > def->extent.start
+            ? def->extent
+            : (ErrorSpan){def->span.start, MAX(def->span.end, def->span.start)};
+    u32 first_line     = line;
+    u32 last_line      = line;
+    u32 ignored_column = 0;
+    lex_offset_to_line_col(
+        def->source, extent.start, &first_line, &ignored_column);
+    usize last_offset = extent.end > extent.start ? extent.end - 1 : extent.end;
+    lex_offset_to_line_col(
+        def->source, last_offset, &last_line, &ignored_column);
+    first_line         = MIN(first_line, line);
+    last_line          = MAX(last_line, line);
+
+    string source_text = def->source.source;
+    u32    total_lines = error_count_lines(source_text);
+    if (total_lines == 0) {
+        return;
+    }
+    last_line             = MIN(last_line, total_lines - 1);
+    usize gutter_width    = error_decimal_width(last_line + 1);
+
+    // Reuse the reference marker printer, which reads the source text and the
+    // error kind from an ErrorInfo.
+    ErrorInfo marker_info = {.kind = error_info->kind, .source = def->source};
+    ErrorRef  marker      = {
+        .ref_kind = ERROR_REF_SECONDARY,
+        .span     = def->span,
+        .message  = {0},
+    };
+
+    error_print_gutter_blank(gutter_width);
+    u32 line_count = last_line - first_line + 1;
+    for (u32 l = first_line; l <= last_line; ++l) {
+        if (line_count > ERROR_DEFINITION_MAX_LINES &&
+            l == first_line + ERROR_DEFINITION_MAX_LINES - 1 && l < last_line) {
+            // Skip the middle of an overly long definition.
+            error_print_gutter_divider(gutter_width);
+            l = last_line;
+        }
+        ErrorSpan line_span = error_find_line_span(source_text, l);
+        string    line_text = string_from(source_text.data + line_span.start,
+                                          line_span.end - line_span.start);
+        error_print_source_line(gutter_width, l + 1, line_text);
+        if (error_reference_touches_line(
+                &marker, line_span.start, line_span.end)) {
+            error_print_reference_line(&marker_info,
+                                       &marker,
+                                       gutter_width,
+                                       line_span.start,
+                                       line_span.end);
+        }
+    }
+    error_print_gutter_blank(gutter_width);
+}
+
+//------------------------------------------------------------------------------
 // Normal error rendering
 
 internal void error_normal_render(const ErrorInfo* error_info)
@@ -657,16 +751,7 @@ internal void error_normal_render(const ErrorInfo* error_info)
     //
 
     for (usize i = 0; i < array_count(error_info->definitions); ++i) {
-        const ErrorDefinition* def  = &error_info->definitions[i];
-        u32                    line = 0, column = 0;
-        lex_offset_to_line_col(def->source, def->span.start, &line, &column);
-        error_output_line("%snote:%s " STRINGP " (" STRINGP ":%u:%u)",
-                          ANSI_BOLD_CYAN,
-                          ANSI_RESET,
-                          STRINGV(def->message),
-                          STRINGV(def->source.source_path),
-                          line + 1,
-                          column + 1);
+        error_print_definition(error_info, &error_info->definitions[i]);
     }
 
     for (usize i = 0; i < array_count(error_info->notes); i++) {
