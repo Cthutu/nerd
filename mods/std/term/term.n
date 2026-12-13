@@ -409,6 +409,11 @@ term_keyboard_modifiers : u32
 term_keyboard_caps      : TermKeyboardCapabilities
 term_input_events       : [..]TermInputEvent
 term_pending_events     : [..]TermInputEvent
+
+-- Bracketed paste state for VT input: inside a paste only the end marker is
+-- decoded, and a partially received marker is held here.
+term_paste_active       : bool
+term_paste_marker       : TermPasteMarker
 term_mouse              : TermMouse
 term_input_hook         : TermInputFn
 term_input_hook_set     : bool
@@ -1513,11 +1518,21 @@ term_paste_marker_feed :: fn (marker    : ^TermPasteMarker,
 -- emptying the decoder. Returns `None` when nothing is held.
 term_paste_marker_release :: fn (marker: ^TermPasteMarker) -> TermInputEvent {
     on marker.count == 0 => return TermInputEvent.None
+    -- An Escape that broke a partial marker may itself begin one, so it stays
+    -- held (as in `ESC ESC [ 2 0 1 ~`).
+    count := marker.count
+    keep  := count > 1 && marker.units[count - 1] == 0x1b
+
+    on keep => count -= 1
     first := marker.units[0]
-    for index in [1 .. marker.count] {
+    for index in [1 .. count] {
         term_pending_events.push(TermInputEvent.Character(marker.units[index]))
     }
     marker.count = 0
+    on keep => {
+        marker.units[0] = 0x1b
+        marker.count = 1
+    }
     return TermInputEvent.Character(first)
 }
 
@@ -2102,6 +2117,17 @@ test "paste markers decode from codepoint streams and release ordinary text" {
     assert term_pending_events[1] == TermInputEvent.Character('A'.as(u32))
     assert marker.count == 0
     assert term_paste_marker_release(^marker) == TermInputEvent.None
+    term_pending_events.clear()
+
+    -- An Escape that breaks a prefix stays held and can begin the end marker.
+    assert term_paste_marker_feed(^marker, 0x1b) == TermPasteMarkerStep.Held
+    assert term_paste_marker_feed(^marker, 0x1b) == TermPasteMarkerStep.Text
+    assert term_paste_marker_release(^marker) == TermInputEvent.Character(0x1b)
+    assert term_pending_events.count == 0 && marker.count == 1
+    for unit in "[201" {
+        assert term_paste_marker_feed(^marker, unit^.as(u32)) == TermPasteMarkerStep.Held
+    }
+    assert term_paste_marker_feed(^marker, '~'.as(u32)) == TermPasteMarkerStep.End
     term_pending_events.free()
 }
 

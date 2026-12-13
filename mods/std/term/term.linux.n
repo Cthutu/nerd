@@ -128,11 +128,57 @@ on "linux" {
 
     term_read_input_event_impl :: fn () -> TermInputEvent {
         first := term_read_byte_timeout(0)
-        return on first == 0
+        on term_paste_active ||
+            term_paste_marker.count > 0 => {
+            -- A partial end marker with no further input was ordinary text.
+            on first == 0 => return term_paste_marker_release(^term_paste_marker)
+            return term_read_paste_input_event(first)
+        }
+        event := on first == 0
             =>   TermInputEvent.None
             else on (first == TermScanCode.Escape.as(u8))
             =>   term_read_escape_input_sequence()
             else term_input_event_from_codepoint(term_read_utf8_codepoint(first))
+        on event == TermInputEvent.PasteStart => term_paste_active = yes
+        return event
+    }
+
+    -- Inside a bracketed paste every byte is text except the end marker, so an
+    -- Escape in pasted text is not mistaken for the start of a key sequence.
+    term_read_paste_input_event :: fn (first: u8) -> TermInputEvent {
+        byte := first
+        for {
+            on byte < 0x80 &&
+                (byte == 0x1b || term_paste_marker.count > 0) => {
+                on term_paste_marker_feed(^term_paste_marker, byte.as(u32)) {
+                    Held => {
+                        -- The rest of a marker arrives together; a pause means text.
+                        byte = term_read_byte_timeout(25)
+                        on byte == 0 => return term_paste_marker_release(^term_paste_marker)
+                        again
+                    }
+
+                    -- A repeated start marker inside a paste carries no text.
+                    Start => return TermInputEvent.None
+
+                    End => {
+                        term_paste_active = no
+                        return TermInputEvent.PasteEnd
+                    }
+
+                    Text => return term_paste_marker_release(^term_paste_marker)
+                }
+            }
+            event := term_input_event_from_codepoint(term_read_utf8_codepoint(byte))
+            on term_paste_marker.count > 0 => {
+                -- A non-ASCII byte interrupted a held prefix: release it first.
+                first_event := term_paste_marker_release(^term_paste_marker)
+                term_pending_events.push(event)
+                return first_event
+            }
+            return event
+        }
+        return TermInputEvent.None
     }
 
     term_keyboard_protocol_enable_impl :: fn () {
@@ -732,7 +778,9 @@ pub term_init :: fn (min_width        : u32 = TERM_DEFAULT_MIN_WIDTH,
                      too_small_policy : TermTooSmallPolicy = TermTooSmallPolicy.PauseSimulation) {
     on term_initialised => return
 
-    term_done_requested   = no
+    term_done_requested = no
+    term_paste_active   = no
+    term_paste_marker.count = 0
     term_min_width        = min_width
     term_min_height       = min_height
     term_too_small_policy = too_small_policy

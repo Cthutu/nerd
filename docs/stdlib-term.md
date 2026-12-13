@@ -110,7 +110,9 @@ collect the `Character` events between the boundaries and ignore key
 commands until `PasteEnd`. Terminals without bracketed paste send no
 boundaries, so pasted text remains indistinguishable from typing.
 
-On Linux, `CSI 200~` and `CSI 201~` decode as the boundaries. The Windows
+On Linux, `CSI 200~` and `CSI 201~` decode as the boundaries. Inside a paste
+only the end marker is decoded, so an Escape byte in pasted text arrives as
+`Character(27)` rather than starting a key sequence. The Windows
 console delivers the same markers to native-record readers as key records
 without a virtual key; `std.term` recognises that sequence and releases any
 near miss as the original characters.
