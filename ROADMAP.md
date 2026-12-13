@@ -7,9 +7,8 @@ completed plans remain in Git history.
 
 ## Confirmed compiler follow-ups
 
-- Repair compound assignment through nested array indices and associated calls
-  through `Self` inside generic impl functions. Minimal reproductions are in
-  [compiler issues](docs/compiler-issues.md).
+- Repair associated calls through `Self` inside generic impl functions. A
+  minimal reproduction is in [compiler issues](docs/compiler-issues.md).
 
 ## Active Standard-Library Work
 

@@ -168,21 +168,14 @@ constants are coerced in the source module's type context before adopting the
 caller's type index. `primitives.t` checks local/imported positive and negative
 constants; the maths fixture checks an imported quarter-turn in f32 and f64.
 
-## Open: compound assignment through nested array indices
+## Fixed: compound assignment through nested array indices
 
-Minimal reproduction:
-
-```nerd
-main :: fn () {
-    rows: [2][2]f64 = [[2.0, 4.0], [6.0, 8.0]]
-    rows[0][0] /= 2.0
-    assert rows[0][0] == 1.0
-}
-```
-
-The parser incorrectly expects `=` at `/=`. Ordinary indexed assignment works;
-maths elimination uses explicit assignments. This is a compiler limitation, not
-an intended restriction on compound assignment.
+Compound assignment to a nested index such as `rows[0][0] /= 2.0` failed to
+parse: the parser expected `=` at `/=` because index expressions were not
+accepted as compound assignment targets. Index nodes are now valid targets, so
+fixed, variable and field-rooted nested indices work with every compound
+operator. `arrays.t` (`nested-indexed-compound-assignment`) and the
+`nested-indexed-compound.f` format fixture guard the behaviour.
 
 ## Open: associated calls through Self inside generic impl functions
 

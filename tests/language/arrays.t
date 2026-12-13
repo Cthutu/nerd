@@ -1201,3 +1201,36 @@ main :: fn () {
 ¬
 
 ¬
+
+
+=== case: nested-indexed-compound-assignment ===
+-- Regression: compound assignment through nested array indices once failed to
+-- parse (the parser expected `=` at `/=`). Covers fixed, variable and field-rooted
+-- nested targets across arithmetic, bitwise and shift operators.
+Grid :: plex { cells [2][3]i32 }
+main :: fn () {
+    rows: [2][2]f64 = [[2.0, 4.0], [6.0, 8.0]]
+    rows[0][0] /= 2.0
+    rows[0][1] += 1.0
+    rows[1][0] -= 1.0
+    rows[1][1] *= 2.0
+    assert rows[0][0] == 1.0 && rows[0][1] == 5.0
+    assert rows[1][0] == 5.0 && rows[1][1] == 16.0
+    cube: [2][2][2]i32 = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+    i := 1
+    cube[i][0][i] %= 4
+    cube[0][i][0] <<= 2
+    cube[i][i][i] |= 1
+    assert cube[1][0][1] == 2 && cube[0][1][0] == 12 && cube[1][1][1] == 9
+    grid: Grid = { cells: [[1, 2, 3], [4, 5, 6]] }
+    grid.cells[1][2] += 10
+    grid.cells[i][0] >>= 1
+    assert grid.cells[1][2] == 16 && grid.cells[1][0] == 2
+}
+¬
+0
+¬
+
+¬
+
+¬
