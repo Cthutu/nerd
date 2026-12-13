@@ -787,6 +787,15 @@ bool error_0318_mixed_function_return_style(NerdSource source, ErrorSpan span)
 }
 
 //------------------------------------------------------------------------------
+// Rendered pointer type names start with `^`; condition errors use this to
+// suggest an explicit `nil` comparison.
+
+internal bool error_type_is_pointer(string type_name)
+{
+    return type_name.count > 0 && type_name.data[0] == '^';
+}
+
+//------------------------------------------------------------------------------
 // Report a non-boolean condition in an `on` expression.
 
 bool error_0319_invalid_on_condition(NerdSource source,
@@ -803,9 +812,15 @@ bool error_0319_invalid_on_condition(NerdSource source,
                         ERROR_REF_PRIMARY,
                         span,
                         "This expression cannot be used as a condition");
-    error_add_help(&error,
-                   "Use bool or box/optional/result presence, or block-form "
-                   "`on` for value matching.");
+    if (error_type_is_pointer(actual_type)) {
+        error_add_help(&error,
+                       "Pointers have no truthiness; compare with `nil`, as "
+                       "in `pointer != nil`.");
+    } else {
+        error_add_help(&error,
+                       "Use bool or box/optional/result presence, or "
+                       "block-form `on` for value matching.");
+    }
     error_add_type_definitions(&error, actual_type);
     error_render(&error);
     return false;
@@ -979,10 +994,19 @@ bool error_0325_invalid_unary_operand(NerdSource source,
                         span,
                         "This operand has type `" STRINGP "`",
                         STRINGV(actual_type));
-    error_add_help(&error,
-                   "Apply `" STRINGP "` only to `" STRINGP "` values.",
-                   STRINGV(operator_name),
-                   STRINGV(expected_type));
+    // Pointers deliberately have no truthiness (see the pointers chapter), so
+    // point `!pointer` at the explicit nil comparison instead.
+    if (string_eq(operator_name, s("!")) &&
+        error_type_is_pointer(actual_type)) {
+        error_add_help(&error,
+                       "Pointers have no truthiness; compare with `nil`, as "
+                       "in `pointer == nil`.");
+    } else {
+        error_add_help(&error,
+                       "Apply `" STRINGP "` only to `" STRINGP "` values.",
+                       STRINGV(operator_name),
+                       STRINGV(expected_type));
+    }
     error_add_type_definitions(&error, expected_type);
     error_add_type_definitions(&error, actual_type);
     error_render(&error);

@@ -330,6 +330,14 @@
     "stdout": ""
   },
   {
+    "chapter": "07-Pointers.md",
+    "section": "Why pointers are compared with `nil`",
+    "block": 1,
+    "command": "run",
+    "status": 0,
+    "stdout": "yes no\ninner == nil is yes\n"
+  },
+  {
     "chapter": "09-Branching-and-Pattern-Matching.md",
     "section": "Plex patterns",
     "block": 1,

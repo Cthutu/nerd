@@ -306,6 +306,10 @@ presence, including a present bool payload of `no`; result truthiness tests the
 success variant. Condition chains and pattern guards use the same boundary.
 This does not introduce implicit optional/result conversions in bool assignments
 or parameters; `!!value` explicitly produces the condition's boolean value.
+Pointers have no truthiness: `!`, `on`, `&&`, `||`, chains and guards reject
+pointer operands, and code compares with `nil` instead. This keeps `?^T`
+unambiguous, since its truthiness and `== nil` always test the optional's
+presence rather than the inner pointer.
 
 Explicit generic function arguments use comma-delimited brackets, including on
 receiver methods and qualified functions. Applications can nest as type arguments.

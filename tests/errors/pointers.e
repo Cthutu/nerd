@@ -438,3 +438,53 @@ main :: fn () { pointer := ^i32 }
     "Add a binding for `i32` or fix the spelling."
   ]
 }
+
+¬
+main :: fn () { pointer: ^i32 on !pointer => return }
+¬
+{
+  "message": "Operator `!` requires `bool, optional, or result`, found `^i32`",
+  "source_file": "tests/errors/pointers.e",
+  "primary_location": {
+    "line": 1,
+    "column": 34
+  },
+  "references": [
+    {
+      "kind": "primary",
+      "line": 1,
+      "column": 34,
+      "length": 1,
+      "message": "This operand has type `^i32`"
+    }
+  ],
+  "notes": [],
+  "help": [
+    "Pointers have no truthiness; compare with `nil`, as in `pointer == nil`."
+  ]
+}
+
+¬
+main :: fn () { pointer: ^i32 on pointer => return }
+¬
+{
+  "message": "`on` condition requires bool, box, optional or result, found `^i32`",
+  "source_file": "tests/errors/pointers.e",
+  "primary_location": {
+    "line": 1,
+    "column": 34
+  },
+  "references": [
+    {
+      "kind": "primary",
+      "line": 1,
+      "column": 34,
+      "length": 7,
+      "message": "This expression cannot be used as a condition"
+    }
+  ],
+  "notes": [],
+  "help": [
+    "Pointers have no truthiness; compare with `nil`, as in `pointer != nil`."
+  ]
+}

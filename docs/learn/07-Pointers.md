@@ -118,6 +118,38 @@ address alone does not establish that its storage is still valid or has the
 right type. Do not dereference a nil pointer. Branching to handle a missing
 pointer will be covered in a later chapter.
 
+## Why pointers are compared with `nil`
+
+Pointers have no truthiness. Unlike C, `!pointer`, `on pointer => ...` and
+`pointer && ready` are compile errors; write `pointer == nil` or
+`pointer != nil` instead. This is deliberate, for two reasons.
+
+First, it keeps optional pointers unambiguous. Chapter 10 introduces optionals
+such as `?^i32`, which can be absent or hold a pointer, and that pointer can
+itself be nil. An optional's truthiness, and comparing it with `nil`, always
+test the outer optional:
+
+```nerd
+main :: fn () {
+    pointer: ^i32
+    absent: ?^i32
+    holds_nil: ?^i32 = pointer
+    prn($"{absent == nil} {holds_nil == nil}")
+    on holds_nil => [inner] prn($"inner == nil is {inner == nil}")
+}
+```
+
+This prints `yes no` and then `inner == nil is yes`. `holds_nil` is present,
+so it is not `nil`, even though the pointer inside it is. If pointers were
+truthy too, `!value` could mean either "absent" or "nil pointer" depending on
+which layer the reader had in mind. Unwrapping first and then comparing the
+pointer with `nil` names each test explicitly.
+
+Second, it catches mistakes. Passing a pointer where a `bool` was intended, or
+testing `flag` when `flag^` was meant, is reported by the compiler rather than
+silently checking for an address. The compiler's help for `!pointer` and
+`on pointer` suggests the explicit comparison.
+
 ## Pointers to plexes and tuples
 
 Dot access automatically dereferences pointers to plexes and tuples:
