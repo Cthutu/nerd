@@ -809,3 +809,43 @@ main :: fn () -> i32 {
 ¬
 
 ¬
+
+=== case: 284-run-same-named-local-types ===
+-- Function-local types with the same name in different functions stay
+-- separate, including the type name of a typed plex literal.
+first :: fn () -> usize {
+    Item :: plex { a usize b usize }
+    Kind :: enum { Left Right }
+    items := [Item { a: 1 b: 2 }, Item { a: 3 b: 4 }]
+    typed : Item = { a: 5 b: 6 }
+    kind : Kind = Right
+    extra : usize = on kind { Left => 0 Right => 100 }
+    total : usize = 0
+    for item in items {
+        total += item.a + item.b
+    }
+    return total + typed.a + typed.b + extra
+}
+
+second :: fn () -> usize {
+    Item :: plex { x usize }
+    Kind :: enum { Only Other Third }
+    items := [Item { x: 7 }]
+    typed : Item = { x: 8 }
+    kind : Kind = Third
+    extra : usize = on kind { Third => 1000 else => 0 }
+    return items[0].x + typed.x + extra
+}
+
+main :: fn () -> i32 {
+    prn($"{first()} {second()}")
+    return 0
+}
+¬
+0
+¬
+121 1015
+
+¬
+
+¬

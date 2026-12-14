@@ -10285,9 +10285,12 @@ internal bool sema_resolve_node_refs(const Lexer* lexer,
         {
             const AstPlexLiteralInfo* literal = &ast->plex_literals[node->a];
             if (node->kind == AK_Plex) {
+                // Record the literal's scope on its type name too, so a
+                // function-local type resolves to the declaration visible
+                // here rather than a same-named local in another function.
                 if (literal->target_node_index != U32_MAX) {
-                    sema_mark_type_expr_nodes(
-                        ast, sema, literal->target_node_index);
+                    sema_mark_type_expr_nodes_in_scope(
+                        ast, sema, literal->target_node_index, scope_index);
                 }
             } else if (!sema_resolve_node_refs(lexer,
                                                ast,
