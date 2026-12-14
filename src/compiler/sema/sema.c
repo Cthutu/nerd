@@ -13675,9 +13675,57 @@ internal bool sema_try_resolve_type_symbol(const Lexer* lexer,
         }
         return false;
     }
-    if (node->kind != AK_SymbolRef ||
-        sema->node_local_indices[node_index] != sema_no_local()) {
+    if (node->kind != AK_SymbolRef) {
         return false;
+    }
+    u32 local_index = sema->node_local_indices[node_index];
+    if (local_index == sema_no_local() &&
+        node_index < array_count(sema->node_scope_indices) &&
+        sema->node_scope_indices[node_index] != sema_no_scope()) {
+        // Type-expression nodes (such as the `Shape` of a `Shape.Circle {...}`
+        // literal) carry their lexical scope instead of a resolved local.
+        // Only a type binding found there takes over from the global lookup.
+        u32 scoped = sema_lookup_decl_local(
+            sema, sema->node_scope_indices[node_index], node->a);
+        if (scoped != sema_no_local() &&
+            (sema->locals[scoped].kind == SLK_TypeAlias ||
+             (sema->locals[scoped].kind == SLK_Constant &&
+              sema_node_is_type_syntax(
+                  ast, sema->locals[scoped].value_node_index)))) {
+            local_index = scoped;
+        }
+    }
+    if (local_index != sema_no_local()) {
+        // A type bound inside a function (`Kind :: enum { ... }`) resolves to
+        // a local rather than a declaration. It still names a type, so
+        // `Kind.Right` and `Kind.size` qualify it just as they would a
+        // top-level type. Any other local names a value.
+        const SemaLocal* local = &sema->locals[local_index];
+        if (local->kind == SLK_Constant &&
+            local->type_node_index == sema_no_type() &&
+            sema_node_is_type_syntax(ast, local->value_node_index) &&
+            local->type_index == sema_no_type()) {
+            u32 ignored = sema_no_type();
+            if (!sema_infer_local_binding_type(
+                    lexer, ast, sema, local_index, &ignored)) {
+                return false;
+            }
+            local = &sema->locals[local_index];
+        }
+        u32 type_index = sema_no_type();
+        if (local->kind == SLK_TypeAlias ||
+            (local->kind == SLK_Constant &&
+             local->type_node_index == sema_no_type() &&
+             sema_node_is_type_syntax(ast, local->value_node_index))) {
+            type_index = local->type_index;
+        }
+        if (type_index == sema_no_type()) {
+            return false;
+        }
+        sema->node_is_type_expr[node_index] = true;
+        sema->node_type_indices[node_index] = type_index;
+        *out_type_index                     = type_index;
+        return true;
     }
 
     // `Self` in expression position (for example `Self.zero()`) names the

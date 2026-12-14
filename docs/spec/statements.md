@@ -43,7 +43,8 @@ variable ::= IDENT ':=' expression
 Bindings introduce constants, functions, FFI functions, module references, or
 type aliases. A type bound inside a function is visible only in its scope:
 same-named local types in different functions are distinct, including where a
-typed plex literal names them. Variables introduce mutable storage. A local typed variable
+typed plex literal names them. A local type can be qualified like a top-level
+type, as in `Kind.Right`, `Kind.Circle { r: 1 }` or `Kind.size`. Variables introduce mutable storage. A local typed variable
 without an initializer calls the canonical `core.Default` implementation for
 its type when a concrete implementation exists; otherwise it is
 zero-initialised.

@@ -849,3 +849,42 @@ main :: fn () -> i32 {
 ¬
 
 ¬
+
+=== case: 285-run-qualified-local-enum-members ===
+-- A type bound inside a function can be qualified like a top-level type:
+-- enum variants, payload constructors and `.size`, even when another function
+-- binds a different type with the same name.
+first :: fn () -> i32 {
+    Kind :: enum { Left Right }
+    kind := Kind.Right
+    return on kind == Kind.Right { yes => 2 else => 1 }
+}
+
+second :: fn () -> i32 {
+    Kind :: enum {
+        Dot
+        Circle { r i32 }
+    }
+    Point :: plex { x i32 y i32 }
+    shape := Kind.Circle { r: 7 }
+    dot := Kind.Dot
+    radius := on shape {
+        Circle { r } => r
+        Dot => 0
+    }
+    plain := on dot { Dot => 10 else => 0 }
+    return radius + plain + Point.size.as(i32) * 100
+}
+
+main :: fn () -> i32 {
+    prn($"{first()} {second()}")
+    return 0
+}
+¬
+0
+¬
+2 817
+
+¬
+
+¬
