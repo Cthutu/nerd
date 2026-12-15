@@ -4333,11 +4333,11 @@ simulate :: fn (s: TermSimulate) {
       "uri": "file:///home/matt/nerd/mods/std/term/term.linux.n",
       "range": {
         "start": {
-          "line": 719,
+          "line": 775,
           "character": 4
         },
         "end": {
-          "line": 719,
+          "line": 775,
           "character": 13
         }
       }
@@ -4350,11 +4350,11 @@ simulate :: fn (s: TermSimulate) {
       "uri": "file:///home/matt/nerd/mods/std/term/term.n",
       "range": {
         "start": {
-          "line": 274,
+          "line": 278,
           "character": 4
         },
         "end": {
-          "line": 274,
+          "line": 278,
           "character": 16
         }
       }
