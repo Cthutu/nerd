@@ -435,21 +435,19 @@ on "linux" {
         mark := temp_arena.mark()
         defer temp_arena.restore(mark)
 
-        _          := XStoreName(display, window, frame_c_string_temp(frame.title))
+        _          := XStoreName(display, window, frame_cstr_temp(frame.title))
         event_mask := (X_STRUCTURE_NOTIFY_MASK | X_EXPOSURE_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK).as(XLong)
         _          := XSelectInput(display, window, event_mask)
 
         wm_delete := XInternAtom(display,
-                                 frame_c_string_temp("WM_DELETE_WINDOW"),
+                                 frame_cstr_temp("WM_DELETE_WINDOW"),
                                  0)
-        wm_state := XInternAtom(display,
-                                frame_c_string_temp("_NET_WM_STATE"),
-                                0)
+        wm_state := XInternAtom(display, frame_cstr_temp("_NET_WM_STATE"), 0)
         wm_state_fullscreen := XInternAtom(display,
-                                           frame_c_string_temp("_NET_WM_STATE_FULLSCREEN"),
+                                           frame_cstr_temp("_NET_WM_STATE_FULLSCREEN"),
                                            0)
         frame_extents := XInternAtom(display,
-                                     frame_c_string_temp("_NET_FRAME_EXTENTS"),
+                                     frame_cstr_temp("_NET_FRAME_EXTENTS"),
                                      0)
         _ := XSetWMProtocols(display, window, ^wm_delete, 1)
         _ := XMapWindow(display, window)
@@ -490,7 +488,7 @@ on "linux" {
 
         _ := XStoreName(info.platform_info.display,
                         info.platform_info.window,
-                        frame_c_string_temp(frame.title))
+                        frame_cstr_temp(frame.title))
         -- `update` may have copied fullscreen dimensions into the public frame.
         -- Restore the windowed size before publishing fixed-size constraints.
         on info.platform_info.full_screen &&

@@ -103,7 +103,7 @@ on "linux" {
             FileMode.Write   => O_WRONLY | O_CREAT | O_TRUNC
             FileMode.Append  => O_WRONLY | O_CREAT | O_APPEND
         }
-        descriptor := sys_open(path.c_string(), flags, 0x01b6)
+        descriptor := sys_open(path.cstr(), flags, 0x01b6)
         on descriptor < 0 => return files_linux_error(last_error().as(u32))!
         return File { raw: descriptor.as(usize) valid: yes }
     }
@@ -153,7 +153,7 @@ on "linux" {
 
         stat : Stat
         result := sys_newfstatat(AT_FDCWD,
-                                 path.c_string(),
+                                 path.cstr(),
                                  ^stat,
                                  AT_SYMLINK_NOFOLLOW)
         on result < 0 => return files_linux_error(last_error().as(u32))!
@@ -180,7 +180,7 @@ on "linux" {
         on path.count == 0 ||
             files_contains_zero(path) => return FileError.Invalid!
 
-        result := sys_unlink(path.c_string())
+        result := sys_unlink(path.cstr())
         on result < 0 => return files_linux_error(last_error().as(u32))!
     }
 

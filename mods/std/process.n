@@ -32,7 +32,7 @@ on "linux" {
         native_arguments : [..]^i8
         defer native_arguments.free()
         for argument in arguments {
-            native_arguments.push(argument.c_string())
+            native_arguments.push(argument.cstr())
         }
         native_arguments.push(nil)
 
@@ -167,7 +167,7 @@ on "windows" {
     -- Runs a Windows shell command and waits for it to finish.
     process_run_string :: fn (command: string) -> i32 {
         command_line := $"cmd.exe /C {command}"
-        return process_run_command_line(command_line.c_string())
+        return process_run_command_line(command_line.cstr())
     }
 
 }

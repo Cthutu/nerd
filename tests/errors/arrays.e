@@ -257,11 +257,11 @@ use std.io
 
 main :: fn () {
     text :: "hello"
-    prn($"{text.c_string}")
+    prn($"{text.cstr}")
 }
 ¬
 {
-  "message": "Type mismatch: expected `string field .data, .count, .bytes, or defined method`, found `c_string`",
+  "message": "Type mismatch: expected `string field .data, .count, .bytes, or defined method`, found `cstr`",
   "source_file": "tests/errors/arrays.e",
   "primary_location": {
     "line": 5,
@@ -272,16 +272,8 @@ main :: fn () {
       "kind": "primary",
       "line": 5,
       "column": 17,
-      "length": 8,
-      "message": "This expression has type `c_string`"
-    },
-    {
-      "kind": "secondary",
-      "source_file": "__REPO__/mods/core.n",
-      "line": 231,
-      "column": 5,
-      "length": 8,
-      "message": "Type `c_string` is defined here"
+      "length": 4,
+      "message": "This expression has type `cstr`"
     }
   ],
   "notes": [],

@@ -280,12 +280,12 @@ the receiving arena is restored past the allocation, reset, or released.
 - `string.split(separator: string) -> [..]string`
 - `string.trim()`, `string.trim_start()`, and `string.trim_end()`
 - `string.trim_whitespace()` and `string.trim_null_terminated()`
-- `string.c_string() -> ^i8` and `string.display_width() -> i32`
+- `string.cstr() -> cstr` and `string.display_width() -> i32`
 
 `split` returns an owned array of borrowed string views; free the array when
 finished, keeping the original string storage alive while using its parts.
 Trimming returns borrowed views and removes NUL bytes and ASCII whitespace.
-`trim_null_terminated` stops at the first NUL. `c_string` copies into the temporary
+`trim_null_terminated` stops at the first NUL. `.cstr()` copies into the temporary
 arena and appends a NUL; the pointer expires when that arena is restored or reset.
 
 `utf8_decode` returns U+FFFD and a zero byte count for invalid or empty input.

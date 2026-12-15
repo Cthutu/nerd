@@ -107,10 +107,10 @@ pub VK_LAYER_LUNARG_SCREENSHOT_LAYER_NAME  :: c"VK_LAYER_LUNARG_screenshot"
 -- pointer list uses temp_arena and remains valid until it is reset or restored
 -- past this allocation. The names themselves are static C strings. Pass the
 -- result to vkCreateInstance before FrameSystem.loop() resets the arena.
-pub vk_get_extensions :: fn (debug: bool = no) -> []c_string {
+pub vk_get_extensions :: fn (debug: bool = no) -> []cstr {
     count : usize = 2
     on debug => count += 1
-    extensions := temp_arena.alloc_array[c_string](count)
+    extensions := temp_arena.alloc_array[cstr](count)
     extensions[0] = VK_KHR_SURFACE_EXTENSION_NAME
     on "linux" {
         extensions[1] = VK_KHR_XLIB_SURFACE_EXTENSION_NAME
@@ -221,9 +221,9 @@ pub VkApplicationInfo :: plex #c {
                                         --     VK_STRUCTURE_TYPE_APPLICATION_INFO).
     pNext              ^void            -- Pointer to extension-specific
                                         --     structure.
-    pApplicationName   c_string         -- Name of the application.
+    pApplicationName   cstr             -- Name of the application.
     applicationVersion u32              -- Version of the application.
-    pEngineName        c_string         -- Name of the engine.
+    pEngineName        cstr             -- Name of the engine.
     engineVersion      u32              -- Version of the engine.
     apiVersion         u32              -- Version of the Vulkan API (use
                                         --     VK_API_VERSION_??? values).
@@ -249,11 +249,11 @@ pub VkInstanceCreateInfo :: plex #c {
                                                    --     details.
     enabledLayerCount       u32                    -- Number of global layers to
                                                    --     enable.
-    ppEnabledLayerNames     ^c_string              -- Pointer to an array of
+    ppEnabledLayerNames     ^cstr                  -- Pointer to an array of
                                                    --     enabled layer names.
     enabledExtensionCount   u32                    -- Number of global
                                                    --     extensions to enable.
-    ppEnabledExtensionNames ^c_string              -- Pointer to an array of
+    ppEnabledExtensionNames ^cstr                  -- Pointer to an array of
                                                    --     enabled extension
                                                    --     names.
 }
@@ -298,7 +298,7 @@ pub VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT   : vkStructureType 
 pub VkDebugUtilsLabelEXT :: plex #c {
     sType      vkStructureType
     pNext      ^void
-    pLabelName c_string
+    pLabelName cstr
     color      [4]f32
 }
 
@@ -307,16 +307,16 @@ pub VkDebugUtilsObjectNameInfoEXT :: plex #c {
     pNext        ^void
     objectType   VkObjectType
     objectHandle u64
-    pObjectName  c_string
+    pObjectName  cstr
 }
 
 pub VkDebugUtilsMessengerCallbackDataEXT :: plex #c {
     sType            vkStructureType
     pNext            ^void
     flags            VkDebugUtilsMessengerCallbackDataFlagsEXT
-    pMessageIdName   c_string
+    pMessageIdName   cstr
     messageIdNumber  i32
-    pMessage         c_string
+    pMessage         cstr
     queueLabelCount  u32
     pQueueLabels     ^VkDebugUtilsLabelEXT
     cmdBufLabelCount u32
@@ -588,7 +588,7 @@ pub impl Display for VkPhysicalDevice {
         on self^ == nil => return "nil"
         properties : VkPhysicalDeviceProperties
         vkGetPhysicalDeviceProperties(self^, ^properties)
-        return temp_arena.pr(properties.deviceName.data.as(c_string).show())
+        return temp_arena.pr(properties.deviceName.data.as(cstr).show())
     }
 
 }

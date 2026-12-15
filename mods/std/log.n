@@ -18,7 +18,8 @@ ffi "nrt" {
     nrt_temp_arena () -> ^arena
 }
 
-c_string_temp :: fn (text: string) -> ^i8 {
+-- Copies a Nerd string into temporary NUL-terminated storage for C APIs.
+cstr_temp :: fn (text: string) -> cstr {
     temp_arena := nrt_temp_arena()
     data       := nrt_arena_alloc(temp_arena, text.count + 1, 1, nil, 0).as(^u8)
 
@@ -26,7 +27,7 @@ c_string_temp :: fn (text: string) -> ^i8 {
         data[i] = text.data[i]
     }
     data[text.count] = 0
-    return data.as(^i8)
+    return data.as(cstr)
 }
 
 on "linux" {
@@ -44,7 +45,7 @@ on "linux" {
         defer nrt_arena_restore(temp_arena, mark)
 
         flags            := O_WRONLY | O_CREAT | O_APPEND
-        c_path           := c_string_temp(path)
+        c_path           := cstr_temp(path)
         fd               := sys_open(c_path, flags, 438)
         log    : LogFile
 
@@ -92,7 +93,7 @@ on "windows" {
 
         defer nrt_arena_restore(temp_arena, mark)
 
-        c_path := c_string_temp(path)
+        c_path := cstr_temp(path)
         handle := CreateFile(c_path,
                              FILE_APPEND_DATA,
                              FILE_SHARE_READ | FILE_SHARE_WRITE,
