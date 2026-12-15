@@ -50,7 +50,8 @@ class CatalogueTests(unittest.TestCase):
             scripts = {s.command[1] for s in stages if s.profile == profile and len(s.command) > 1}
             for name in ['docs', 'term', 'frame', 'profile', 'jobs', 'front_threads', 'toolchain', 'install',
                          'format_workflow', 'cgen', 'build_settings', 'windows_stdio',
-                         'std_thread_sync', 'raptor', 'std_system', 'render_threads', 'expression_depth']:
+                         'std_thread_sync', 'raptor', 'std_system', 'render_threads', 'expression_depth',
+                         'format_scaling']:
                 self.assertIn(f'build/test_{name}.py', scripts)
             for backend in ['llvm', 'c']:
                 for name in ['raptor', 'std-thread-sync', 'std-system']:

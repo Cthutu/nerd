@@ -25,12 +25,34 @@ typedef struct {
     Array(u32) first_comment_before_token;
     Array(u16) comment_count_before_token;
     Array(u32) trailing_comment_index_by_token;
+    // Offsets where each source line starts, for line/column lookups that
+    // would otherwise count from the file start on every call.
+    Array(usize) line_starts;
+    const u8* line_source;
+    usize     line_source_count;
 } FormatTrivia;
 
 global_variable const FormatTrivia* g_format_trivia         = NULL;
 global_variable      Array(bool) g_format_consumed_comments = NULL;
 global_variable      Array(bool) g_format_emitted_comments  = NULL;
 global_variable bool g_format_suppress_string_wrap          = false;
+
+// Owner tables for format_node_is_owned_by_later_statement, built once per
+// parsed CST. Each holds the lowest owner node index per owned node (U32_MAX
+// when none); later_owner holds the lowest owner index above the owned node.
+typedef struct {
+    const Cst* cst;
+    Array(u32) block_owner;
+    Array(u32) for_item_owner;
+    Array(u32) bind_owner;
+    Array(u32) later_owner;
+    // CK_Block indices whose statement range holds each node:
+    // enclosing[enclosing_start[n] .. enclosing_start[n + 1]], ascending.
+    Array(u32) enclosing_start;
+    Array(u32) enclosing;
+} FormatOwners;
+
+global_variable const FormatOwners* g_format_owners = NULL;
 
 internal void  format_emit_for_header_items(StringBuilder* sb,
                                             const Cst*     cst,
@@ -277,7 +299,16 @@ internal void format_trivia_build(const Lexer* lexer, FormatTrivia* out_trivia)
         out_trivia->trailing_comment_index_by_token[i] = U32_MAX;
     }
 
-    string source = lexer->source.source;
+    string source                 = lexer->source.source;
+    out_trivia->line_source       = (const u8*)source.data;
+    out_trivia->line_source_count = source.count;
+    array_push(out_trivia->line_starts, 0);
+    for (usize i = 0; i < source.count; ++i) {
+        if (source.data[i] == '\n') {
+            array_push(out_trivia->line_starts, i + 1);
+        }
+    }
+
     for (u32 i = 0; i < token_count; ++i) {
         usize previous_end =
             i == 0 ? 0 : lex_token_end_offset(lexer, &lexer->tokens[i - 1]);
@@ -325,7 +356,44 @@ internal void format_trivia_done(FormatTrivia* trivia)
     array_free(trivia->first_comment_before_token);
     array_free(trivia->comment_count_before_token);
     array_free(trivia->trailing_comment_index_by_token);
+    array_free(trivia->line_starts);
     *trivia = (FormatTrivia){0};
+}
+
+//------------------------------------------------------------------------------
+// lex_offset_to_line_col using the active trivia's line table when it covers
+// this source, so lookups cost a binary search rather than a file scan.
+
+internal bool format_offset_to_line_col(NerdSource source,
+                                        usize      offset,
+                                        u32*       out_line,
+                                        u32*       out_col)
+{
+    const FormatTrivia* trivia = g_format_trivia;
+    if (trivia == NULL || array_count(trivia->line_starts) == 0 ||
+        trivia->line_source != (const u8*)source.source.data ||
+        trivia->line_source_count != source.source.count) {
+        return lex_offset_to_line_col(source, offset, out_line, out_col);
+    }
+    if (offset > source.source.count) {
+        return false;
+    }
+
+    // The last line starting at or before offset. A line starts after its
+    // newline, so the newline byte itself still belongs to the earlier line.
+    u32 low  = 0;
+    u32 high = (u32)array_count(trivia->line_starts);
+    while (high - low > 1) {
+        u32 middle = low + (high - low) / 2;
+        if (trivia->line_starts[middle] <= offset) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    *out_line = low;
+    *out_col  = (u32)(offset - trivia->line_starts[low]);
+    return true;
 }
 
 internal bool format_trivia_trailing_comment_after_token(
@@ -4277,12 +4345,12 @@ internal bool format_has_blank_line_between_offsets(NerdSource source,
     u32   current_start_col  = 0;
     usize previous_offset = previous_end > 0 ? previous_end - 1 : previous_end;
 
-    if (!lex_offset_to_line_col(
+    if (!format_offset_to_line_col(
             source, previous_offset, &previous_end_line, &previous_end_col)) {
         return false;
     }
 
-    if (!lex_offset_to_line_col(
+    if (!format_offset_to_line_col(
             source, current_start, &current_start_line, &current_start_col)) {
         return false;
     }
@@ -4308,14 +4376,14 @@ internal bool format_statement_is_single_line(const Cst*   cst,
         end_offset--;
     }
 
-    if (!lex_offset_to_line_col(lexer->source,
-                                lexer->tokens[node->token_index].offset,
-                                &start_line,
-                                &start_col)) {
+    if (!format_offset_to_line_col(lexer->source,
+                                   lexer->tokens[node->token_index].offset,
+                                   &start_line,
+                                   &start_col)) {
         return false;
     }
 
-    if (!lex_offset_to_line_col(
+    if (!format_offset_to_line_col(
             lexer->source, end_offset, &end_line, &end_col)) {
         return false;
     }
@@ -4579,14 +4647,14 @@ internal void format_emit_plex_literal_multiline(StringBuilder* sb,
             group_end_offset = lexer->comments[comment_index].end_offset;
             u32 previous_comment_line = 0;
             u32 previous_comment_col  = 0;
-            lex_offset_to_line_col(lexer->source,
-                                   lexer->comments[comment_index].offset,
-                                   &previous_comment_line,
-                                   &previous_comment_col);
+            format_offset_to_line_col(lexer->source,
+                                      lexer->comments[comment_index].offset,
+                                      &previous_comment_line,
+                                      &previous_comment_col);
             while (comment_index + 1 < array_count(lexer->comments)) {
                 u32 next_comment_line = 0;
                 u32 next_comment_col  = 0;
-                if (!lex_offset_to_line_col(
+                if (!format_offset_to_line_col(
                         lexer->source,
                         lexer->comments[comment_index + 1].offset,
                         &next_comment_line,
@@ -5850,11 +5918,248 @@ internal bool format_collect_aligned_statement(Arena*       arena,
     return false;
 }
 
+internal void format_owner_set_lowest(Array(u32) owners, u32 node, u32 owner)
+{
+    if (node < array_count(owners) && owner < owners[node]) {
+        owners[node] = owner;
+    }
+}
+
+internal void format_owner_set_later(Array(u32) owners, u32 node, u32 owner)
+{
+    if (node < array_count(owners) && owner > node && owners[node] == U32_MAX) {
+        owners[node] = owner;
+    }
+}
+
+internal void format_owners_build(const Cst* cst, FormatOwners* out_owners)
+{
+    *out_owners     = (FormatOwners){0};
+    out_owners->cst = cst;
+    u32 node_count  = (u32)array_count(cst->nodes);
+    array_requires_size(out_owners->block_owner, node_count);
+    array_requires_size(out_owners->for_item_owner, node_count);
+    array_requires_size(out_owners->bind_owner, node_count);
+    array_requires_size(out_owners->later_owner, node_count);
+    for (u32 i = 0; i < node_count; ++i) {
+        out_owners->block_owner[i]    = U32_MAX;
+        out_owners->for_item_owner[i] = U32_MAX;
+        out_owners->bind_owner[i]     = U32_MAX;
+        out_owners->later_owner[i]    = U32_MAX;
+    }
+
+    // Owners are visited in ascending order, so the first owner recorded for
+    // a node is its lowest.
+    for (u32 owner_index = 0; owner_index < node_count; ++owner_index) {
+        const CstNode* owner = &cst->nodes[owner_index];
+        Array(u32) blocks    = out_owners->block_owner;
+        Array(u32) later     = out_owners->later_owner;
+
+        if (owner->kind == CK_For) {
+            const CstForInfo* for_info = &cst->fors[owner->a];
+            format_owner_set_lowest(blocks, owner->b, owner_index);
+            format_owner_set_lowest(
+                blocks, for_info->else_block_index, owner_index);
+            for (u32 item = 0; item < for_info->init_count; ++item) {
+                format_owner_set_lowest(
+                    out_owners->for_item_owner,
+                    cst->for_items[for_info->first_init + item],
+                    owner_index);
+            }
+            for (u32 item = 0; item < for_info->update_count; ++item) {
+                format_owner_set_lowest(
+                    out_owners->for_item_owner,
+                    cst->for_items[for_info->first_update + item],
+                    owner_index);
+            }
+        }
+        if (owner->kind == CK_ExprBlock) {
+            format_owner_set_lowest(blocks, owner->a, owner_index);
+        }
+        if (owner->kind == CK_On) {
+            const CstOnInfo* on = &cst->ons[owner->b];
+            for (u32 branch_index = 0; branch_index < on->branch_count;
+                 ++branch_index) {
+                format_owner_set_lowest(
+                    blocks,
+                    cst->on_branches[on->first_branch + branch_index]
+                        .expr_node_index,
+                    owner_index);
+            }
+        }
+        if (owner->kind == CK_TopOn) {
+            format_owner_set_lowest(
+                blocks, cst->top_ons[owner->a].body_node_index, owner_index);
+        }
+        if (owner->kind == CK_Test || owner->kind == CK_FnBlock) {
+            format_owner_set_lowest(blocks, owner->b, owner_index);
+        }
+        if (owner->kind == CK_Bind) {
+            u32 value_node_index = owner->b;
+            if (cst->nodes[value_node_index].kind == CK_AnnotatedValue) {
+                value_node_index = cst->nodes[value_node_index].b;
+            }
+            if (cst->nodes[value_node_index].kind == CK_FnBlock) {
+                u32 body = cst->nodes[value_node_index].b;
+                format_owner_set_lowest(blocks, body, owner_index);
+                format_owner_set_lowest(
+                    out_owners->bind_owner, body, owner_index);
+            }
+        }
+
+        // Later owners: the statement-level owners checked after node_index.
+        if (owner->kind == CK_Return || owner->kind == CK_ReturnExpr ||
+            owner->kind == CK_Defer) {
+            format_owner_set_later(later, owner->a, owner_index);
+        }
+        if (cst_node_is_binding_like(owner)) {
+            const CstNode* payload = &cst->nodes[owner->b];
+            format_owner_set_later(later, owner->b, owner_index);
+            if (payload->kind == CK_AnnotatedValue) {
+                format_owner_set_later(later, payload->b, owner_index);
+            }
+            continue;
+        }
+        if (owner->kind == CK_For || owner->kind == CK_Test ||
+            owner->kind == CK_FnBlock) {
+            format_owner_set_later(later, owner->b, owner_index);
+        }
+        if (owner->kind == CK_ExprBlock || owner->kind == CK_Statement) {
+            format_owner_set_later(later, owner->a, owner_index);
+        }
+        if (owner->kind == CK_On) {
+            const CstOnInfo* on = &cst->ons[owner->b];
+            for (u32 branch_index = 0; branch_index < on->branch_count;
+                 ++branch_index) {
+                format_owner_set_later(
+                    later,
+                    cst->on_branches[on->first_branch + branch_index]
+                        .expr_node_index,
+                    owner_index);
+            }
+        }
+        if (owner->kind == CK_TopOn) {
+            format_owner_set_later(
+                later, cst->top_ons[owner->a].body_node_index, owner_index);
+        }
+        if (owner->kind == CK_Call) {
+            const CstCallInfo* call = &cst->calls[owner->b];
+            for (u32 arg_index = 0; arg_index < call->arg_count; ++arg_index) {
+                format_owner_set_later(
+                    later,
+                    cst->call_args[call->first_arg + arg_index],
+                    owner_index);
+            }
+        }
+    }
+}
+
+internal void format_owners_build_enclosing(const Cst*    cst,
+                                            FormatOwners* out_owners)
+{
+    u32 node_count = (u32)array_count(cst->nodes);
+    array_requires_size(out_owners->enclosing_start, node_count + 1);
+    for (u32 i = 0; i <= node_count; ++i) {
+        out_owners->enclosing_start[i] = 0;
+    }
+    for (u32 i = 0; i < node_count; ++i) {
+        const CstNode* block = &cst->nodes[i];
+        if (block->kind != CK_Block) {
+            continue;
+        }
+        for (u32 n = block->a; n < block->b && n < node_count; ++n) {
+            out_owners->enclosing_start[n + 1]++;
+        }
+    }
+    for (u32 i = 0; i < node_count; ++i) {
+        out_owners->enclosing_start[i + 1] += out_owners->enclosing_start[i];
+    }
+
+    Array(u32) fill = NULL;
+    array_requires_size(fill, node_count);
+    for (u32 i = 0; i < node_count; ++i) {
+        fill[i] = out_owners->enclosing_start[i];
+    }
+    array_requires_size(out_owners->enclosing,
+                        out_owners->enclosing_start[node_count]);
+    for (u32 i = 0; i < node_count; ++i) {
+        const CstNode* block = &cst->nodes[i];
+        if (block->kind != CK_Block) {
+            continue;
+        }
+        for (u32 n = block->a; n < block->b && n < node_count; ++n) {
+            out_owners->enclosing[fill[n]++] = i;
+        }
+    }
+    array_free(fill);
+}
+
+internal void format_owners_done(FormatOwners* owners)
+{
+    array_free(owners->block_owner);
+    array_free(owners->for_item_owner);
+    array_free(owners->bind_owner);
+    array_free(owners->later_owner);
+    array_free(owners->enclosing_start);
+    array_free(owners->enclosing);
+    *owners = (FormatOwners){0};
+}
+
+// format_node_is_owned_by_later_statement using the owner tables: each owner
+// scan below becomes a lookup of the lowest qualifying owner index.
+internal bool
+format_node_is_owned_by_later_statement_indexed(const Cst*          cst,
+                                                const FormatOwners* owners,
+                                                u32                 node_index,
+                                                u32                 end,
+                                                u32 current_block)
+{
+    if (node_index >= array_count(cst->nodes)) {
+        return false;
+    }
+    if (cst->nodes[node_index].kind == CK_Block &&
+        owners->block_owner[node_index] < end) {
+        return true;
+    }
+    if (owners->for_item_owner[node_index] < end ||
+        owners->bind_owner[node_index] < end) {
+        return true;
+    }
+
+    for (u32 b = owners->enclosing_start[node_index];
+         b < owners->enclosing_start[node_index + 1];
+         ++b) {
+        u32            i     = owners->enclosing[b];
+        const CstNode* block = &cst->nodes[i];
+        if (i >= end || i == current_block) {
+            continue;
+        }
+        if (current_block < array_count(cst->nodes)) {
+            const CstNode* current = &cst->nodes[current_block];
+            if (current->kind == CK_Block && block->a <= current_block &&
+                current_block < block->b && current->a <= node_index &&
+                node_index < current->b) {
+                continue;
+            }
+        }
+        if (owners->block_owner[i] < end || owners->for_item_owner[i] < end) {
+            return true;
+        }
+    }
+
+    return owners->later_owner[node_index] < end;
+}
+
 internal bool format_node_is_owned_by_later_statement(const Cst* cst,
                                                       u32        node_index,
                                                       u32        end,
                                                       u32        current_block)
 {
+    if (g_format_owners != NULL && g_format_owners->cst == cst) {
+        return format_node_is_owned_by_later_statement_indexed(
+            cst, g_format_owners, node_index, end, current_block);
+    }
+
     if (cst->nodes[node_index].kind == CK_Block) {
         for (u32 owner_index = 0; owner_index < end; ++owner_index) {
             const CstNode* owner = &cst->nodes[owner_index];
@@ -7799,23 +8104,14 @@ internal bool format_comment_is_trailing_after_offset(NerdSource   source,
                                                       usize        end_offset,
                                                       LexerComment comment)
 {
-    if (comment.offset < end_offset) {
+    if (comment.offset < end_offset || comment.offset > source.source.count) {
         return false;
     }
 
-    u32   end_line     = 0;
-    u32   end_col      = 0;
-    u32   comment_line = 0;
-    u32   comment_col  = 0;
-    usize line_offset  = end_offset > 0 ? end_offset - 1 : end_offset;
-    if (!lex_offset_to_line_col(source, line_offset, &end_line, &end_col) ||
-        !lex_offset_to_line_col(
-            source, comment.offset, &comment_line, &comment_col)) {
-        return false;
-    }
-    UNUSED(end_col);
-    UNUSED(comment_col);
-    if (end_line != comment_line) {
+    // Same line as the byte before end_offset: no newline from that byte up
+    // to the comment. Counting only this gap keeps the check proportional to
+    // the gap rather than the file.
+    if (end_offset > 0 && source.source.data[end_offset - 1] == '\n') {
         return false;
     }
 
@@ -7888,6 +8184,48 @@ internal void format_mark_comment_range_consumed(u32 first_comment_index,
     }
 }
 
+// The first token ending exactly at end_offset. Tokens are in source order
+// and do not overlap, so their end offsets never decrease.
+internal bool format_token_index_ending_at(const Lexer* lexer,
+                                           usize        end_offset,
+                                           u32*         out_token_index)
+{
+    u32 low  = 0;
+    u32 high = (u32)array_count(lexer->tokens);
+    while (low < high) {
+        u32 middle = low + (high - low) / 2;
+        if (lex_token_end_offset(lexer, &lexer->tokens[middle]) < end_offset) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low == array_count(lexer->tokens) ||
+        lex_token_end_offset(lexer, &lexer->tokens[low]) != end_offset) {
+        return false;
+    }
+    *out_token_index = low;
+    return true;
+}
+
+// Index of the first comment starting at or after offset (comments are in
+// source order), or the comment count when there is none.
+internal u32 format_first_comment_index_at_or_after(const Lexer* lexer,
+                                                    usize        offset)
+{
+    u32 low  = 0;
+    u32 high = (u32)array_count(lexer->comments);
+    while (low < high) {
+        u32 middle = low + (high - low) / 2;
+        if (lexer->comments[middle].offset < offset) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
 internal bool format_node_has_trailing_comment(const Cst*   cst,
                                                const Lexer* lexer,
                                                u32          node_index)
@@ -7898,14 +8236,13 @@ internal bool format_node_has_trailing_comment(const Cst*   cst,
         return true;
     }
 
+    // Only the first comment at or after the end can trail it: a later one
+    // has that comment's text between it and the end.
     usize end_offset = lex_token_end_offset(lexer, &lexer->tokens[end_token]);
-    for (u32 i = 0; i < array_count(lexer->comments); ++i) {
-        if (format_comment_is_trailing_after_offset(
-                lexer->source, end_offset, lexer->comments[i])) {
-            return true;
-        }
-    }
-    return false;
+    u32   i = format_first_comment_index_at_or_after(lexer, end_offset);
+    return i < array_count(lexer->comments) &&
+           format_comment_is_trailing_after_offset(
+               lexer->source, end_offset, lexer->comments[i]);
 }
 
 internal bool format_emit_trailing_comment_by_index(StringBuilder* sb,
@@ -7957,17 +8294,11 @@ internal bool format_emit_trailing_comment_after_offset(StringBuilder* sb,
                                                         u32*  io_comment_index,
                                                         usize end_offset)
 {
-    if (g_format_trivia != NULL) {
-        for (u32 token_index = 0; token_index < array_count(lexer->tokens);
-             ++token_index) {
-            if (lex_token_end_offset(lexer, &lexer->tokens[token_index]) !=
-                end_offset) {
-                continue;
-            }
-
-            return format_emit_trailing_comment_after_token(
-                sb, lexer, io_comment_index, token_index);
-        }
+    u32 token_index = 0;
+    if (g_format_trivia != NULL &&
+        format_token_index_ending_at(lexer, end_offset, &token_index)) {
+        return format_emit_trailing_comment_after_token(
+            sb, lexer, io_comment_index, token_index);
     }
 
     while (*io_comment_index < array_count(lexer->comments) &&
@@ -7995,17 +8326,11 @@ format_find_trailing_comment_index_after_offset(NerdSource   source,
                                                 usize        end_offset,
                                                 u32*         out_comment_index)
 {
-    if (g_format_trivia != NULL) {
-        for (u32 token_index = 0; token_index < array_count(lexer->tokens);
-             ++token_index) {
-            if (lex_token_end_offset(lexer, &lexer->tokens[token_index]) !=
-                end_offset) {
-                continue;
-            }
-
-            return format_trivia_trailing_comment_after_token(
-                g_format_trivia, token_index, out_comment_index);
-        }
+    u32 token_index = 0;
+    if (g_format_trivia != NULL &&
+        format_token_index_ending_at(lexer, end_offset, &token_index)) {
+        return format_trivia_trailing_comment_after_token(
+            g_format_trivia, token_index, out_comment_index);
     }
 
     return format_find_trailing_comment_index_after_offset_scan(
@@ -8018,13 +8343,14 @@ format_find_trailing_comment_index_after_offset_scan(NerdSource   source,
                                                      usize        end_offset,
                                                      u32* out_comment_index)
 {
-    for (u32 i = 0; i < array_count(lexer->comments); ++i) {
-        LexerComment comment = lexer->comments[i];
-        if (format_comment_is_trailing_after_offset(
-                source, end_offset, comment)) {
-            *out_comment_index = i;
-            return true;
-        }
+    // As in format_node_has_trailing_comment, only the first comment at or
+    // after the end can trail it.
+    u32 i = format_first_comment_index_at_or_after(lexer, end_offset);
+    if (i < array_count(lexer->comments) &&
+        format_comment_is_trailing_after_offset(
+            source, end_offset, lexer->comments[i])) {
+        *out_comment_index = i;
+        return true;
     }
     return false;
 }
@@ -8036,37 +8362,40 @@ format_find_attached_next_line_comment_after_offset(NerdSource   source,
                                                     usize        min_column,
                                                     u32* out_comment_index)
 {
-    u32 end_line = 0;
-    u32 end_col  = 0;
-    if (!lex_offset_to_line_col(source, end_offset, &end_line, &end_col)) {
+    if (end_offset > source.source.count) {
         return false;
     }
-    UNUSED(end_col);
 
-    for (u32 i = 0; i < array_count(lexer->comments); ++i) {
+    // Lines and columns are counted from end_offset rather than the file
+    // start, keeping each call proportional to the next line's length.
+    usize scanned  = end_offset;
+    u32   newlines = 0;
+    for (u32 i = format_first_comment_index_at_or_after(lexer, end_offset + 1);
+         i < array_count(lexer->comments);
+         ++i) {
         LexerComment comment = lexer->comments[i];
-        if (comment.offset <= end_offset) {
-            continue;
-        }
-
-        u32 comment_line = 0;
-        u32 comment_col  = 0;
-        if (!lex_offset_to_line_col(
-                source, comment.offset, &comment_line, &comment_col)) {
+        if (comment.offset > source.source.count) {
             return false;
         }
-        if (comment_line > end_line + 1) {
+        for (; scanned < comment.offset; ++scanned) {
+            if (source.source.data[scanned] == '\n') {
+                newlines++;
+            }
+        }
+        if (newlines > 1) {
             return false;
         }
-        if (comment_line != end_line + 1 || comment_col <= min_column) {
-            continue;
-        }
 
-        bool  line_prefix_is_blank = true;
-        usize line_start           = comment.offset;
+        usize line_start = comment.offset;
         while (line_start > 0 && source.source.data[line_start - 1] != '\n') {
             line_start--;
         }
+        usize comment_col = comment.offset - line_start;
+        if (newlines != 1 || comment_col <= min_column) {
+            continue;
+        }
+
+        bool line_prefix_is_blank = true;
         for (usize offset = line_start; offset < comment.offset; ++offset) {
             if (source.source.data[offset] != ' ' &&
                 source.source.data[offset] != '\t') {
@@ -8205,7 +8534,7 @@ internal string format_merged_trailing_comment_text(const Lexer* lexer,
 
     u32 previous_line = 0;
     u32 previous_col  = 0;
-    lex_offset_to_line_col(
+    format_offset_to_line_col(
         lexer->source, first.offset, &previous_line, &previous_col);
     UNUSED(previous_col);
 
@@ -8218,7 +8547,7 @@ internal string format_merged_trailing_comment_text(const Lexer* lexer,
 
         u32 line = 0;
         u32 col  = 0;
-        if (!lex_offset_to_line_col(
+        if (!format_offset_to_line_col(
                 lexer->source, comment.offset, &line, &col)) {
             break;
         }
@@ -8263,7 +8592,7 @@ internal usize format_trailing_comment_group_end_offset(const Lexer* lexer,
 
     u32 first_line     = 0;
     u32 first_col      = 0;
-    if (!lex_offset_to_line_col(
+    if (!format_offset_to_line_col(
             lexer->source, first.offset, &first_line, &first_col)) {
         return end;
     }
@@ -8278,7 +8607,7 @@ internal usize format_trailing_comment_group_end_offset(const Lexer* lexer,
 
         u32 line = 0;
         u32 col  = 0;
-        if (!lex_offset_to_line_col(
+        if (!format_offset_to_line_col(
                 lexer->source, comment.offset, &line, &col)) {
             break;
         }
@@ -9739,8 +10068,14 @@ internal bool format_emit_code_block(StringBuilder* sb, NerdSource source)
     Arena align_arena = {0};
     arena_init(&align_arena);
 
-    FormatSyntaxContext syntax        = format_syntax_context(&cst, &lexer);
-    bool                first_binding = true;
+    FormatOwners owners = {0};
+    format_owners_build(&cst, &owners);
+    format_owners_build_enclosing(&cst, &owners);
+    const FormatOwners* previous_owners = g_format_owners;
+    g_format_owners                     = &owners;
+
+    FormatSyntaxContext syntax          = format_syntax_context(&cst, &lexer);
+    bool                first_binding   = true;
     u32                 previous_binding_index = U32_MAX;
     u32                 comment_index          = 0;
     for (u32 i = 0; i < array_count(cst.bindings); ++i) {
@@ -10013,6 +10348,8 @@ internal bool format_emit_code_block(StringBuilder* sb, NerdSource source)
     }
 
     arena_done(&align_arena);
+    g_format_owners = previous_owners;
+    format_owners_done(&owners);
     g_format_trivia            = previous_trivia;
     g_format_consumed_comments = previous_consumed_comments;
     g_format_emitted_comments  = previous_emitted_comments;

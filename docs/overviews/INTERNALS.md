@@ -709,6 +709,13 @@ block so the formatter can remove it while retaining structured layout for the
 rest of the block. The compiler AST remains authoritative for rejecting that
 semicolon as invalid Nerd syntax.
 
+Formatting stays close to linear in file size. Per run, the formatter builds a
+line-start table (line/column lookups are binary searches rather than scans
+from the file start), finds comments and tokens by offset with binary searches,
+and precomputes CST statement ownership (`FormatOwners`: the lowest owner of
+each node and the blocks enclosing it). `build/test_format_scaling.py` guards
+this with a large impl of commented methods.
+
 The CST retains the error postfix (`!`) on branch patterns, including error
 binders, wildcards, and braced enum payloads. These valid result matches use
 structured formatting, preserving normal array layout elsewhere in the function.
