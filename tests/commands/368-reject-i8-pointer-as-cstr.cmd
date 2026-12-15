@@ -24,4 +24,4 @@ error: Type mismatch: expected `cstr`, found `^i8`
 4 |     prn($"{text}")
 5 | }
   |
-help: Change the expression or annotation so both sides use the same type.
+help: If the bytes are NUL-terminated, convert explicitly with `.as(cstr)`.

@@ -227,6 +227,18 @@ bool error_0304_type_mismatch(NerdSource source,
                               string     expected_type,
                               string     actual_type)
 {
+    // A `^i8` is never implicitly a `cstr`, because that would claim NUL
+    // termination; point at the explicit conversion instead.
+    if (string_eq(expected_type, s("cstr")) &&
+        string_eq(actual_type, s("^i8"))) {
+        return error_0304_type_mismatch_with_help(
+            source,
+            span,
+            expected_type,
+            actual_type,
+            s("If the bytes are NUL-terminated, convert explicitly with "
+              "`.as(cstr)`."));
+    }
     return error_0304_type_mismatch_with_help(
         source,
         span,
