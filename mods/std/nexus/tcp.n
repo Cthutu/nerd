@@ -30,13 +30,15 @@ pub TcpStream :: plex {
 }
 
 impl TcpStream {
+
     -- Creates framing state without taking socket ownership or allocating.
     pub new :: fn (socket: ^Socket) -> Self\NexusError {
         on socket == nil => return NexusError.Invalid!
-        on !socket.valid || socket.kind != SocketKind.Tcp || !socket.is_nonblocking || socket.connection != ConnectState.Connected => return NexusError.Invalid!
-        return Self {
-            socket ...
-        }
+        on !socket.valid ||
+            socket.kind != SocketKind.Tcp ||
+            !socket.is_nonblocking ||
+            socket.connection != ConnectState.Connected => return NexusError.Invalid!
+        return Self { socket ... }
     }
 
     -- Releases both buffers, leaving the borrowed socket open.
@@ -56,7 +58,9 @@ impl TcpStream {
     -- Copies unread payload into the single outgoing slot. A pending frame
     -- rejects replacement; the caller may immediately reuse the input message.
     pub queue :: fn (self: ^Self, message: ^Message) -> void\NexusError {
-        on !self.valid() || message == nil || self.pending => return NexusError.Invalid!
+        on !self.valid() ||
+            message == nil ||
+            self.pending => return NexusError.Invalid!
         self.outgoing.clear()
         self.outgoing.append(message.payload())?
         size := self.outgoing.length.as(u32)
@@ -86,41 +90,42 @@ impl TcpStream {
                 return yes
             }
             bytes := self.outgoing.payload()
-            on !self.text && self.sent < 4 => {
-                bytes = self.send_header[self.sent ..]
-            } else on !self.text => {
-                bytes = bytes[self.sent - 4 ..]
+            on !self.text &&
+                self.sent < 4 => {
+                bytes = self.send_header[self.sent..]
+            }
+                else on !self.text => {
+                bytes = bytes[self.sent - 4..]
             }
             on self.text => {
-                on self.sent < self.outgoing.length => bytes = self.outgoing.payload()[self.sent ..]
-                else bytes = self.send_header[self.sent - self.outgoing.length .. 2]
+                on self.sent < self.outgoing.length
+                    =>   bytes = self.outgoing.payload()[self.sent..]
+                    else bytes = self.send_header[self.sent - self.outgoing.length..2]
             }
             on self.socket.send(bytes) {
                 count => {
-                    on count == 0 && bytes.count != 0 => {
+                    on count == 0 &&
+                        bytes.count != 0 => {
                         self.failed = yes
                         return NexusError.Closed!
                     }
                     self.sent += count
                     on self.sent == total => self.pending = no
                 }
-                NetworkError.WouldBlock {
-                    code
-                }! => {
+
+                NetworkError.WouldBlock { code }! => {
                     _ := code
                     return no
                 }
-                NetworkError.Interrupted {
-                    code
-                }! => {
+
+                NetworkError.Interrupted { code }! => {
                     _ := code
                     return no
                 }
+
                 error! => {
                     self.failed = yes
-                    return NexusError.Network {
-                        error
-                    }!
+                    return NexusError.Network { error }!
                 }
             }
         }
@@ -134,16 +139,17 @@ impl TcpStream {
     pub try_receive :: fn (self: ^Self, output: ^Message) -> bool\NexusError {
         on !self.valid() || output == nil => return NexusError.Invalid!
         for {
-            on self.header_count == 4 && self.received == self.expected => {
+            on self.header_count == 4 &&
+                self.received == self.expected => {
                 output.clear()
-                output.append(self.incoming.storage[.. self.expected])?
+                output.append(self.incoming.storage[..self.expected])?
                 self.header_count = 0
                 self.received = 0
                 self.expected = 0
                 return yes
             }
-            bytes := self.receive_header[self.header_count ..]
-            on self.header_count == 4 => bytes = self.incoming.storage[self.received .. self.expected]
+            bytes := self.receive_header[self.header_count..]
+            on self.header_count == 4 => bytes = self.incoming.storage[self.received..self.expected]
             on self.socket.receive(bytes) {
                 result => {
                     on result.eof => {
@@ -169,23 +175,20 @@ impl TcpStream {
                         self.received += result.count
                     }
                 }
-                NetworkError.WouldBlock {
-                    code
-                }! => {
+
+                NetworkError.WouldBlock { code }! => {
                     _ := code
                     return no
                 }
-                NetworkError.Interrupted {
-                    code
-                }! => {
+
+                NetworkError.Interrupted { code }! => {
                     _ := code
                     return no
                 }
+
                 error! => {
                     self.failed = yes
-                    return NexusError.Network {
-                        error
-                    }!
+                    return NexusError.Network { error }!
                 }
             }
         }
@@ -194,20 +197,15 @@ impl TcpStream {
 
     -- Waits for readiness against one absolute deadline; false means expiry.
     -- Readiness failures preserve parser state; fatal I/O errors do not.
-    wait :: fn (self: ^Self, writing: bool, deadline: ?Instant) -> bool\NexusError {
-        entries := [PollEntry {
-            socket: self.socket read: !writing write: writing ...
-        }
+    wait :: fn (self     : ^Self,
+                writing  : bool,
+                deadline : ?Instant) -> bool\NexusError {
+        entries := [
+            PollEntry { socket: self.socket read: !writing write: writing ... },
         ]
         on poll(entries[..], deadline = deadline) {
-            count => {
-                return count != 0
-            }
-            error! => {
-                return NexusError.Network {
-                    error
-                }!
-            }
+            count   => return count != 0
+            error!  => return NexusError.Network { error }!
         }
     }
 
@@ -219,7 +217,9 @@ impl TcpStream {
             on deadline {
                 limit => {
                     on now() >= limit => return no
-                } else => {
+                }
+
+                else => {
                 }
             }
             on !self.wait(yes, deadline)? => return no
@@ -229,17 +229,22 @@ impl TcpStream {
 
     -- Receives one message; nil waits indefinitely. False means deadline expiry
     -- with partial state retained and output unchanged. Use try_receive to poll.
-    pub receive :: fn (self: ^Self, output: ^Message, deadline: ?Instant = nil) -> bool\NexusError {
+    pub receive :: fn (self     : ^Self,
+                       output   : ^Message,
+                       deadline : ?Instant = nil) -> bool\NexusError {
         for {
             on self.try_receive(output)? => return yes
             on deadline {
                 limit => {
                     on now() >= limit => return no
-                } else => {
+                }
+
+                else => {
                 }
             }
             on !self.wait(no, deadline)? => return no
         }
         return NexusError.Invalid!
     }
+
 }

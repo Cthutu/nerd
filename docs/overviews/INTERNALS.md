@@ -1004,8 +1004,11 @@ bodies. An independently typed return expression does not prove that its type
 matches the annotation: returning a scalar may require widening, optional or
 result wrapping. Formatting cannot remove that contract without semantic proof.
 
-Typed plex-literal lookahead recognises a shorthand field followed by `...`,
-matching the prefix-literal parser and the formatter's shorthand field output.
+Typed plex-literal lookahead, in both the AST parser and the CST used by the
+formatter and LSP, recognises a shorthand field followed by `...`
+(`Piece { kind ... }`), matching the prefix-literal parser and the formatter's
+shorthand field output. Without the CST check, the formatter fell back to
+recovered token layout for the whole enclosing block.
 
 Plex bit-field blocks remain grouped in the CST and AST so the formatter can
 reconstruct the storage block and align its `:` separators. Semantic analysis

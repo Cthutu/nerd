@@ -4058,6 +4058,7 @@ internal bool cst_parse_expr_bp(CstParseState* state, u8 min_bp, u32* out_node)
                               cst_peek_kind_at(state, 3) != TK_Equal) ||
                              cst_peek_kind_at(state, 2) == TK_Comma ||
                              cst_peek_kind_at(state, 2) == TK_RBrace ||
+                             cst_peek_kind_at(state, 2) == TK_Ellipsis ||
                              cst_peek_kind_at(state, 2) == TK_Symbol)));
             if (!starts_plex) {
                 break;

@@ -470,6 +470,18 @@ main :: fn () {
     p :: Point { ... }
 }
 ¬
+piece :: fn (kind: Kind) -> Piece {
+    return Piece { kind ... }
+    a := 1
+    bb := 2
+}
+¬
+piece :: fn (kind: Kind) -> Piece {
+    return Piece { kind ... }
+    a  := 1
+    bb := 2
+}
+¬
 main :: fn () {
     wndclass :: WNDCLASSA {
         hInstance: instance
