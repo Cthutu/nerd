@@ -228,9 +228,10 @@ pub Iterator :: trait [Item] for Iter {
 -- C interaction
 --
 
-pub c_string :: ^i8
-
-pub impl Display for c_string {
+-- `cstr` is a built-in type: laid out like `^i8`, but distinct from it so that
+-- only NUL-terminated text displays as text. Convert with `.as(cstr)` and
+-- `.as(^i8)`; a plain `^i8` interpolates as an address like other pointers.
+pub impl Display for cstr {
 
     -- Borrows bytes up to the first NUL; nil displays as an empty string.
     -- Non-nil pointers must refer to valid null-terminated storage.

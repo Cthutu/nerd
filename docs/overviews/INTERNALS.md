@@ -1279,7 +1279,7 @@ implementation AST from their defining module, and lowered through their HIR
 import; their AST indices are not indices into the caller's module.
 Checking a `core.Display` constraint also discovers core's public `show`
 methods lazily, covering interpolation and generic bounds without `use core`.
-The core implementation for `c_string` scans to the first NUL and returns a
+The core implementation for `cstr` scans to the first NUL and returns a
 borrowed string view; a null pointer produces an empty string.
 
 Plex `use` conversions share `sema_plex_embedding`, which counts embedding
@@ -2038,9 +2038,9 @@ constraints, interpolation and builtin show calls, including builtin aggregates.
 Pointers are builtin-displayable through `nrt_to_string_ptr` (`0x` hex, or
 `nil`). Interpolation never dereferences: sema accepts a Display method for a
 pointer operand only when it borrows the operand (`Self` is the pointer type,
-as for `c_string`), not when `show(self: ^T)` matches the pointer directly. C erases pointees,
+as for `cstr`), not when `show(self: ^T)` matches the pointer directly. C erases pointees,
 so C Display selection compares pointee chains as well as canonical C types;
-otherwise every pointer would match the core `c_string` implementation.
+otherwise every pointer would match the core `cstr` implementation.
 
 Condition-only presence conversions accept optional/result values in logical
 operators, chains and guards. LLVM extracts the success/presence tag, including

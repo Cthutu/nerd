@@ -233,7 +233,7 @@ Pointers format as `0x` followed by lowercase hexadecimal digits without
 padding, and a nil pointer formats as `nil`. Interpolation never dereferences:
 a `^T` operand formats as an address even when `T` implements `Display`. Only a
 `Display` implementation whose `Self` is the pointer type itself, such as the
-core implementation for `c_string`, replaces address formatting. Other
+core implementation for `cstr`, replaces address formatting. Other
 values may be interpolated when their type implements the canonical
 `core.Display` trait; interpolation calls `Display.show(value)` and inserts the
 returned string.

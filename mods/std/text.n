@@ -177,13 +177,13 @@ impl string {
     -- Copies all bytes into temporary NUL-terminated storage for C APIs.
     -- The pointer is valid until the temporary arena is restored or reset.
     -- Embedded NUL bytes are preserved; C APIs see only the prefix before them.
-    pub c_string :: fn (s: Self) -> ^i8 {
+    pub cstr :: fn (s: Self) -> cstr {
         bytes := temp_arena.alloc_bytes(s.bytes + 1)
         for i: usize = 0; i < s.bytes; i += 1 {
             bytes[i] = s.data[i]
         }
         bytes[s.bytes] = 0
-        return bytes.data.as(^i8)
+        return bytes.data.as(cstr)
     }
 
     -- Splits at non-overlapping byte matches, preserving empty parts. An empty
@@ -559,9 +559,9 @@ test "trim_null_terminated leaves strings without zero bytes unchanged" {
     assert trimmed == "plain"
 }
 
-test "c_string copies text to null-terminated temp storage" {
+test "cstr copies text to null-terminated temp storage" {
     text   := "OpenGL"
-    c_text := text.c_string()
+    c_text := text.cstr()
 
     assert c_text[0] == 'O'
     assert c_text[1] == 'p'
@@ -601,20 +601,20 @@ test "string.split multibyte and non-overlapping separators" {
         "Expected matches to consume the separator without overlapping"
 }
 
-test "string views borrow storage and c_string copies it" {
+test "string views borrow storage and cstr copies it" {
     bytes : [5]u8 = [' ', 'a', ',', 'b', ' ']
     s             := bytes.as(string)
     parts         := s.split(",")
 
     defer parts.free()
     trimmed := s.trim()
-    c_text  := trimmed.c_string()
+    c_text  := trimmed.cstr()
 
     bytes[1] = 'z'
     assert parts[0] == " z" && trimmed == "z,b",
         "Expected split and trim views to retain the original storage"
     assert c_text[0] == 'a' && c_text[3] == 0,
-        "Expected c_string to own a temporary copy with a trailing NUL"
+        "Expected cstr to own a temporary copy with a trailing NUL"
 }
 
 test "string trimming empty text and Unicode whitespace" {
@@ -633,10 +633,10 @@ test "string NUL conversion boundaries" {
         "Expected a leading NUL to produce an empty view"
     assert "".trim_null_terminated() == "",
         "Expected empty input to produce an empty view"
-    c_empty := "".c_string()
+    c_empty := "".cstr()
     assert c_empty[0] == 0,
         "Expected an empty C string to contain its terminator"
-    c_bytes := bytes.as(string).c_string()
+    c_bytes := bytes.as(string).cstr()
     assert c_bytes[0] == 0 && c_bytes[1] == 'x' && c_bytes[2] == 0 && c_bytes[3] == 0,
         "Expected embedded NUL bytes to be copied before the final terminator"
 }
@@ -651,7 +651,7 @@ pub format_c :: fn {
 }
 
 -- Copies the format to terminated temporary storage before calling C.
-format_c_string :: fn (format: string, args: VaList) => args.format(format.c_string())
+format_c_string :: fn (format: string, args: VaList) => args.format(format.cstr())
 
 -- Uses an existing terminated format without an additional copy.
 format_c_pointer :: fn (format: ^i8, args: VaList) => args.format(format)

@@ -84,6 +84,9 @@ typedef enum : u16 {
     STF_PlexEmbedded    = 1 << 5,
     STF_FunctionCVaList = 1 << 6,
     STF_RuntimeArray    = 1 << 7,
+    // A `cstr`: laid out and operated on exactly like `^i8`, but a distinct
+    // type so that only NUL-terminated text displays as text.
+    STF_CString         = 1 << 8,
 } SemaTypeFlag;
 
 typedef struct {

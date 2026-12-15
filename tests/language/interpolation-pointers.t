@@ -32,7 +32,7 @@ main :: fn () {
     plain := Plain { x: 5 }
     point := Point { x: 3, y: 4 }
     none: ^Plain = nil
-    names: [2]c_string = [c"a", c"b"]
+    names: [2]cstr = [c"a", c"b"]
     pointers: [2]^i32 = [^x, nil]
     prn($"{is_address($"{p}")} {is_address($"{pp}")} {is_address($"{^plain}")}")
     prn($"{$"{^x}" == $"{p}"} {$"{^x}" != $"{^y}"} {$"{p}" != $"{pp}"}")
@@ -42,6 +42,12 @@ main :: fn () {
     prn($"{is_address(describe(p))} {describe(none)} {p.show() == $"{p}"}")
     prn($"point={is_address($"{^point}")} value={point} deref={(^point)^}")
     prn($"names={names} c={names[0]}")
+    -- A plain `^i8` is an ordinary pointer and prints its address; only `cstr`
+    -- (from `c"..."` or an explicit `.as(cstr)`) displays as text.
+    bytes: [2]i8 = [65, 0]
+    raw := bytes.data
+    literal: ^i8 = c"b"
+    prn($"raw={is_address($"{raw}")} literal={is_address($"{literal}")} text={raw.as(cstr)}")
 }
 ¬
 0
@@ -53,6 +59,7 @@ none=nil pair=(nil, nil) nil
 yes nil yes
 point=yes value=(3, 4) deref=(3, 4)
 names=[a, b] c=a
+raw=yes literal=yes text=A
 ¬
 
 ¬

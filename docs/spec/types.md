@@ -19,6 +19,12 @@ The semantic analyser recognises these built-in type families:
 | `u8`, `u16`, `u32`, `u64`, `usize` | Unsigned integer types.                                           |
 | `f32`, `f64`                       | Floating-point types.                                             |
 | `arena`                            | Opaque allocation state for a pointer-stable arena region.        |
+| `cstr`                             | NUL-terminated C string; laid out as `^i8` but a distinct type.   |
+
+A `cstr` supports every `^i8` operation (indexing, `nil`, casts) and converts
+implicitly to `^i8`, so it can be passed to C APIs that take `^i8`. The reverse
+asserts NUL termination and needs an explicit `.as(cstr)`. `c"..."` literals have
+type `cstr`, and only `cstr` interpolates as text; `^i8` formats as an address.
 
 `isize` and `usize` are pointer-sized integer types. Use `usize` for counts,
 indexes, byte sizes, and capacities. Use `isize` for signed offsets or other

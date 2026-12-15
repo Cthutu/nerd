@@ -143,11 +143,13 @@ top-level bindings.
 
 ## C strings at the boundary
 
-The `c"hi"` literal above is a null-terminated C string, with a pointer type
-compatible with `^i8`. A Nerd `string` instead carries a pointer and a length;
+The `c"hi"` literal above is a null-terminated C string of type `cstr`. A
+`cstr` is laid out like `^i8` and can be passed wherever `^i8` is expected;
+going the other way needs `.as(cstr)`, which promises that the bytes end in a
+zero. A Nerd `string` instead carries a pointer and a length;
 it is not interchangeable with that C pointer.
 
-For runtime text, the standard text module provides `.c_string()`:
+For runtime text, the standard text module provides `.cstr()`:
 
 ```nerd
 text :: use std.text
@@ -156,12 +158,12 @@ ffi "c" strlen (value: ^i8) -> usize
 main :: fn () -> i32 {
     number := 42
     message := $"answer={number}"
-    terminated := message.c_string()
+    terminated := message.cstr()
     return strlen(terminated).as(i32)
 }
 ```
 
-This returns `9`. `.c_string()` copies the text into the temporary arena and
+This returns `9`. `.cstr()` copies the text into the temporary arena and
 adds a zero terminator. The returned pointer remains valid until that arena
 storage is reclaimed, following Chapter 14's rules. A foreign function must
 not retain it beyond that lifetime. Taking a string's data pointer alone

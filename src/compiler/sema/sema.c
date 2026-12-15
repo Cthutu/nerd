@@ -420,6 +420,24 @@ internal u32 sema_add_pointer_type(Sema* sema, u32 pointee_type)
                          });
 }
 
+//------------------------------------------------------------------------------
+// The built-in `cstr` type: a pointer to i8 carrying STF_CString. The flag is
+// part of the interned row, so `cstr` and `^i8` are distinct types while every
+// pointer operation (indexing, nil checks, casts, layout) still applies.
+
+internal u32 sema_add_cstr_type(Sema* sema)
+{
+    return sema_add_type(
+        sema,
+        (SemaType){
+            .kind             = STK_Pointer,
+            .flags            = STF_CString,
+            .param_count      = 0,
+            .first_param_type = sema_builtin_type(sema, STK_I8),
+            .return_type      = sema_no_type(),
+        });
+}
+
 const SemaPlexUse*
 sema_record_field_group(const Sema* sema, u32 type_index, u32 field_index)
 {
@@ -1187,6 +1205,11 @@ u32 sema_import_type(Lexer*       dst_lexer,
                              src_type->first_param_type));
 
     case STK_Pointer:
+        // `cstr` must keep its flag across modules, or an imported
+        // `impl Display for cstr` would silently become one for `^i8`.
+        if (src_type->flags & STF_CString) {
+            return sema_add_cstr_type(dst_sema);
+        }
         return sema_add_pointer_type(
             dst_sema,
             sema_import_type(dst_lexer,
@@ -1893,6 +1916,10 @@ string sema_type_name(const Lexer* lexer,
         }
     case STK_Pointer:
         {
+            // `cstr` is named as itself rather than as the `^i8` it lowers to.
+            if (type->flags & STF_CString) {
+                return s("cstr");
+            }
             StringBuilder sb = {0};
             sb_init(&sb, arena);
             sb_append_char(&sb, '^');
@@ -5006,7 +5033,7 @@ internal bool sema_is_builtin_type_name(string name)
            string_eq(name, s("f64")) || string_eq(name, s("isize")) ||
            string_eq(name, s("usize")) || string_eq(name, s("arena")) ||
            string_eq(name, s("box")) || string_eq(name, s("atomic")) ||
-           string_eq(name, s("VaList"));
+           string_eq(name, s("VaList")) || string_eq(name, s("cstr"));
 }
 
 internal bool sema_find_unknown_type_ref_in_type_syntax(const Lexer* lexer,
@@ -12654,6 +12681,9 @@ internal u32 sema_type_index_for_name(Sema* sema, string name)
     if (string_eq(name, s("arena"))) {
         return sema_builtin_type(sema, STK_Arena);
     }
+    if (string_eq(name, s("cstr"))) {
+        return sema_add_cstr_type(sema);
+    }
 
     return sema_no_type();
 }
@@ -13383,6 +13413,15 @@ sema_type_matches(const Sema* sema, u32 expected_type, u32 actual_type)
         sema->types[actual_type].kind == STK_Pointer &&
         sema->types[sema->types[expected_type].first_param_type].kind ==
             STK_Void) {
+        return true;
+    }
+
+    // A `cstr` is a `^i8` that is known to be NUL-terminated, so it may be
+    // passed wherever `^i8` is expected (C APIs in particular). The reverse
+    // claims termination and needs an explicit `.as(cstr)`.
+    if (expected->kind == STK_Pointer && !(expected->flags & STF_CString) &&
+        actual->kind == STK_Pointer && (actual->flags & STF_CString) &&
+        expected->first_param_type == actual->first_param_type) {
         return true;
     }
 
@@ -14396,7 +14435,7 @@ bool sema_type_is_builtin_interpolatable(const Sema* sema, u32 type_index)
     case STK_Pointer:
         // Pointers display their address (`nil` when null) and are never
         // dereferenced. An explicit Display for the pointer type itself,
-        // such as core's for `c_string`, is still selected first.
+        // such as core's for `cstr`, is still selected first.
         return true;
     default:
         return sema_type_is_integer(sema, type_index);
@@ -24644,8 +24683,8 @@ validate_type:
     case AK_StringConcat:
         if (node->kind == AK_StringLiteral &&
             lexer->tokens[node->token_index].kind == TK_CString) {
-            type_index =
-                sema_add_pointer_type(sema, sema_builtin_type(sema, STK_I8));
+            // `c"..."` literals are NUL-terminated, so they are `cstr`.
+            type_index = sema_add_cstr_type(sema);
         } else {
             type_index = sema_builtin_type(sema, STK_String);
         }

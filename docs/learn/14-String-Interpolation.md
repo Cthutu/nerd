@@ -158,9 +158,11 @@ while `{point}` and `{(^point)^}` print `(3, 4)`. Dereference explicitly when
 you want the value. The same holds for pointers inside tuples, arrays and
 slices, and for pointers to pointers.
 
-A `c_string` is the exception because `Display` is implemented for the pointer
-type itself: the core implementation prints its text rather than its address,
-wherever it appears.
+A `cstr` is the exception because `Display` is implemented for that type
+itself: the core implementation prints its text rather than its address,
+wherever it appears. A plain `^i8` is an ordinary pointer and prints its
+address; convert it with `.as(cstr)` when you know it points at
+NUL-terminated text.
 
 Integer formats do not apply to pointers. To choose the digits yourself,
 convert the pointer first: `{pointer.as(usize):016x}` pads the address to

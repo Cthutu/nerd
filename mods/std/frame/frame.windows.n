@@ -476,7 +476,7 @@ on "windows" {
         on window != nil => {
             mark := temp_arena.mark()
             defer temp_arena.restore(mark)
-            _ := SetWindowText(window, frame_c_string_temp(frame.title))
+            _ := SetWindowText(window, frame_cstr_temp(frame.title))
 
             device_context := GetDC(window)
 
@@ -521,7 +521,7 @@ on "windows" {
         mark := temp_arena.mark()
         defer temp_arena.restore(mark)
         _ := SetWindowText(info.platform_info.window,
-                           frame_c_string_temp(frame.title))
+                           frame_cstr_temp(frame.title))
 
         was_full_screen := info.platform_info.full_screen
         info.platform_info.resizable = frame.resizable

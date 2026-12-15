@@ -179,10 +179,12 @@ internal u32 cgen_canonical(CGen* c, u32 t)
     arena_init(&temp);
     StringBuilder key = {0};
     sb_init(&key, &temp);
+    // `cstr` is laid out exactly as `^i8` in C, so its flag does not split the
+    // canonical type; Display selection checks the flag separately.
     sb_format(&key,
               "%u:%u:%u:",
               st->kind,
-              st->flags,
+              (u32)(st->flags & ~STF_CString),
               st->kind == STK_Array ? st->return_type : st->param_count);
     switch (st->kind) {
     case STK_Array:
@@ -1894,12 +1896,14 @@ internal u32 cgen_translate_type(CGen* c, u32 module, u32 type)
 }
 
 // C types erase pointees, so every pointer shares one canonical type. Display
-// selection must still tell `^i32` from `c_string` (`^i8`), so pointer types
-// match only when their pointee chains match as well.
+// selection must still tell `^i32` from `^i8`, and `^i8` from `cstr`, so
+// pointer types match only when their pointee chains and `cstr` flags match.
 internal bool cgen_display_type_matches(CGen* c, u32 lhs, u32 rhs)
 {
     for (u32 depth = 0; depth < 64; ++depth) {
-        if (cgen_canonical(c, lhs) != cgen_canonical(c, rhs)) {
+        if (cgen_canonical(c, lhs) != cgen_canonical(c, rhs) ||
+            (cgen_type(c, lhs)->flags & STF_CString) !=
+                (cgen_type(c, rhs)->flags & STF_CString)) {
             return false;
         }
         if (cgen_kind(c, lhs) != STK_Pointer ||
