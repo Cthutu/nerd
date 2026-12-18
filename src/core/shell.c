@@ -23,53 +23,17 @@ int shell(cstr command)
     HANDLE              stdin_handle  = NULL;
     HANDLE              stdout_handle = NULL;
     HANDLE              stderr_handle = NULL;
-    char                stdin_temp_path[MAX_PATH] = {0};
 
-    DWORD stdin_type                              = GetFileType(source_stdin);
-    if (stdin_type == FILE_TYPE_PIPE) {
-        char temp_dir[MAX_PATH] = {0};
-        if (GetTempPathA(sizeof(temp_dir), temp_dir) != 0 &&
-            GetTempFileNameA(temp_dir, "nrd", 0, stdin_temp_path) != 0) {
-            SECURITY_ATTRIBUTES sa = {
-                .nLength              = sizeof(sa),
-                .lpSecurityDescriptor = NULL,
-                .bInheritHandle       = TRUE,
-            };
-            HANDLE temp_input = CreateFileA(stdin_temp_path,
-                                            GENERIC_READ | GENERIC_WRITE,
-                                            FILE_SHARE_READ,
-                                            &sa,
-                                            CREATE_ALWAYS,
-                                            FILE_ATTRIBUTE_TEMPORARY,
-                                            NULL);
-            if (temp_input != INVALID_HANDLE_VALUE) {
-                u8    buffer[4096];
-                DWORD bytes_read = 0;
-                while (ReadFile(source_stdin,
-                                buffer,
-                                sizeof(buffer),
-                                &bytes_read,
-                                NULL) &&
-                       bytes_read > 0) {
-                    DWORD bytes_written = 0;
-                    WriteFile(
-                        temp_input, buffer, bytes_read, &bytes_written, NULL);
-                }
-                SetFilePointer(temp_input, 0, NULL, FILE_BEGIN);
-                stdin_handle = temp_input;
-            }
-        }
-    }
-
-    if (stdin_handle == NULL) {
-        DuplicateHandle(process,
-                        source_stdin,
-                        process,
-                        &stdin_handle,
-                        0,
-                        TRUE,
-                        DUPLICATE_SAME_ACCESS);
-    }
+    // The child inherits stdin as it is, pipes included. Copying a piped
+    // stdin to a file first waited for the writer to close the pipe, so a
+    // program that never reads stdin hung under a long-lived pipe.
+    DuplicateHandle(process,
+                    source_stdin,
+                    process,
+                    &stdin_handle,
+                    0,
+                    TRUE,
+                    DUPLICATE_SAME_ACCESS);
     DuplicateHandle(process,
                     GetStdHandle(STD_OUTPUT_HANDLE),
                     process,
@@ -104,9 +68,6 @@ int shell(cstr command)
         if (stderr_handle != NULL) {
             CloseHandle(stderr_handle);
         }
-        if (stdin_temp_path[0] != '\0') {
-            path_remove(stdin_temp_path);
-        }
         FREE(command_line);
         return -1;
     }
@@ -126,9 +87,6 @@ int shell(cstr command)
     }
     if (stderr_handle != NULL) {
         CloseHandle(stderr_handle);
-    }
-    if (stdin_temp_path[0] != '\0') {
-        path_remove(stdin_temp_path);
     }
     FREE(command_line);
 

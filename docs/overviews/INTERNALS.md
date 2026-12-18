@@ -1843,6 +1843,13 @@ A missing standard handle can be obtained from CONIN$/CONOUT$ only when an
 existing console connection is confirmed. Connected console output uses
 unbuffered stdio because the Windows CRT does not provide terminal line
 buffering; redirected files and pipes retain their normal buffering.
+
+`nerd run` and `nerd test` start the program through `shell()` in
+`src/core/shell.c`, which passes Nerd's own stdin, stdout and stderr to it as
+inheritable duplicates. A piped stdin is inherited as the pipe itself: copying
+it to a temporary file first would wait for the writer to close, hanging a
+program that never reads stdin and withholding input from one that does.
+`build/test_windows_stdio.py` runs both cases under a pipe that stays open.
 Console executables, library initialization and non-Windows startup are unchanged.
 
 `build/test_windows_stdio.py` creates a hidden native parent console and checks

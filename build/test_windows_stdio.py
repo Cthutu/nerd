@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise GUI startup with a hidden parent console and inherited redirections."""
+"""Exercise GUI startup with a hidden parent console and inherited redirections,
+and `nerd run` under a stdin pipe whose writer stays open."""
 import argparse
 import os
 from pathlib import Path
@@ -272,6 +273,49 @@ def main():
                     1, '', 'Error: color failure\n'), (label, result)
                 print(f'[PASS] {label}: main errors use red console text, reset colour, '
                       'respect NO_COLOR/TERM and redirect as plain stderr', flush=True)
+
+        check_run_with_open_stdin(nerd, work, env)
+
+
+# `nerd run` once copied a piped stdin to a file before starting the program,
+# which waited for the writer to close the pipe: a program that never reads
+# stdin hung, and input written to a live pipe never arrived.
+RUN_IGNORES_STDIN = 'main :: fn () { prn("ran without stdin") }\n'
+RUN_READS_STDIN = (
+    'ffi "" { getchar () -> i32 }\n'
+    'main :: fn () -> i32 {\n'
+    '    on getchar() != 120 => return 72\n'
+    '    prn("read x from a live pipe")\n'
+    '    return 0\n'
+    '}\n')
+
+
+def check_run_with_open_stdin(nerd, work, env):
+    for name, text, written, expected in [
+        ('ignores-stdin', RUN_IGNORES_STDIN, b'', 'ran without stdin\n'),
+        ('reads-stdin', RUN_READS_STDIN, b'x\n', 'read x from a live pipe\n'),
+    ]:
+        source = work / f'run-{name}.n'
+        source.write_text(text, encoding='utf-8')
+        process = subprocess.Popen([str(nerd), 'run', str(source)], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        # The writer stays open until the program has finished.
+        try:
+            if written:
+                process.stdin.write(written)
+                process.stdin.flush()
+            try:
+                code = process.wait(timeout=180)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise AssertionError(f'nerd run ({name}) waited for stdin to close')
+        finally:
+            process.stdin.close()
+        stdout = process.stdout.read().decode('utf-8').replace('\r\n', '\n')
+        stderr = process.stderr.read().decode('utf-8')
+        assert (code, stdout) == (0, expected), (name, code, stdout, stderr)
+    print('[PASS] nerd run: open stdin pipe neither blocks nor loses input', flush=True)
 
 
 if __name__ == '__main__':
