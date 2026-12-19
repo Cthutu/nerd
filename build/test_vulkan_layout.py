@@ -88,9 +88,9 @@ def c_field(name: str) -> str:
     return name[:-1] if name.endswith("_") else name
 
 
-# Structures per Nerd program.  A single program covering every structure
-# currently exhausts a fixed-size compiler arena, so the check is split.
-CHUNK = 200
+# Structures per Nerd program.  Splitting keeps each program, and therefore
+# each compile and link, a manageable size.
+CHUNK = 400
 
 
 def write_programs(layouts: dict[str, list[str]], work: Path,
