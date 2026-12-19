@@ -51,6 +51,7 @@ class CatalogueTests(unittest.TestCase):
             for name in ['docs', 'term', 'frame', 'profile', 'jobs', 'front_threads', 'toolchain', 'install',
                          'format_workflow', 'cgen', 'build_settings', 'windows_stdio',
                          'std_thread_sync', 'raptor', 'std_system', 'render_threads', 'expression_depth',
+                         'interpolation_scaling',
                          'format_scaling']:
                 self.assertIn(f'build/test_{name}.py', scripts)
             for backend in ['llvm', 'c']:
