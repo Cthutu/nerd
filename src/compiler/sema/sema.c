@@ -3594,26 +3594,6 @@ internal u32 sema_enclosing_impl_node_index(const Ast* ast, u32 node_index)
     return U32_MAX;
 }
 
-internal bool sema_node_is_inside_impl_body(const Ast* ast, u32 node_index)
-{
-    return sema_enclosing_impl_node_index(ast, node_index) != U32_MAX;
-}
-
-internal bool sema_node_is_inside_trait_body(const Ast* ast, u32 node_index)
-{
-    for (u32 i = 0; i < array_count(ast->trait_infos); ++i) {
-        const AstTraitInfo* trait = &ast->trait_infos[i];
-        if (trait->body_node_index >= array_count(ast->nodes)) {
-            continue;
-        }
-        const AstNode* body = &ast->nodes[trait->body_node_index];
-        if (body->a <= node_index && node_index < body->b) {
-            return true;
-        }
-    }
-    return false;
-}
-
 internal u32 sema_trait_self_alias_symbol(const Lexer*   lexer,
                                           const Ast*     ast,
                                           const AstNode* trait_node)
@@ -7315,13 +7295,133 @@ sema_validate_where_constraints(const Lexer* lexer, const Ast* ast, Sema* sema)
     return true;
 }
 
+// Whole-module facts for declaration collection, computed once so that each
+// candidate node is classified in constant time rather than by rescanning the
+// AST (which made collection quadratic in the size of large modules).
+enum {
+    SEMA_COLLECT_IN_FN_BODY    = 1 << 0,
+    SEMA_COLLECT_IN_IMPL_BODY  = 1 << 1,
+    SEMA_COLLECT_IN_TRAIT_BODY = 1 << 2,
+    SEMA_COLLECT_WRAPPED_FFI   = 1 << 3, // FFI node bound by `name :: ffi ...`.
+};
+
+typedef struct {
+    Array(u8) node_flags; // SEMA_COLLECT_* per AST node.
+    Map decl_by_symbol;   // Symbol handle bytes -> first decl index.
+} SemaCollectIndex;
+
+internal void
+sema_collect_mark_range(SemaCollectIndex* index, u32 first, u32 end, u8 flag)
+{
+    u32 count = (u32)array_count(index->node_flags);
+    for (u32 i = first; i < end && i < count; ++i) {
+        index->node_flags[i] |= flag;
+    }
+}
+
+internal void sema_collect_index_init(SemaCollectIndex* index,
+                                      const Ast*        ast,
+                                      const Sema*       sema)
+{
+    u32 count = (u32)array_count(ast->nodes);
+    *index    = (SemaCollectIndex){0};
+    array_requires_size(index->node_flags, count);
+    memset(index->node_flags, 0, count * sizeof(*index->node_flags));
+    _map_init(&index->decl_by_symbol, sizeof(u32), 256);
+
+    for (u32 i = 0; i < count; ++i) {
+        const AstNode* node = &ast->nodes[i];
+        if (node->kind == AK_FnStart) {
+            // Matches sema_node_is_inside_function_body: strictly after the
+            // start marker and before its end marker.
+            sema_collect_mark_range(
+                index, i + 1, node->b, SEMA_COLLECT_IN_FN_BODY);
+        } else if (node->kind == AK_Impl) {
+            const AstNode* body =
+                &ast->nodes[ast->impls[node->a].body_node_index];
+            sema_collect_mark_range(
+                index, body->a, body->b, SEMA_COLLECT_IN_IMPL_BODY);
+        }
+    }
+    for (u32 i = 0; i < array_count(ast->trait_infos); ++i) {
+        const AstTraitInfo* trait = &ast->trait_infos[i];
+        if (trait->body_node_index >= count) {
+            continue;
+        }
+        const AstNode* body = &ast->nodes[trait->body_node_index];
+        sema_collect_mark_range(
+            index, body->a, body->b, SEMA_COLLECT_IN_TRAIT_BODY);
+    }
+    // An FFI node bound by a non-local binding is collected through that
+    // binding rather than on its own.
+    for (u32 j = 0; j < count; ++j) {
+        const AstNode* candidate = &ast->nodes[j];
+        if ((candidate->kind != AK_Bind && candidate->kind != AK_Variable) ||
+            (index->node_flags[j] & SEMA_COLLECT_IN_FN_BODY)) {
+            continue;
+        }
+        u32 value_index = candidate->b;
+        if (value_index >= count) {
+            continue;
+        }
+        const AstNode* value = &ast->nodes[value_index];
+        if (value->kind == AK_AnnotatedValue) {
+            value_index = value->b;
+        } else if (value->kind == AK_ZeroInit || value->kind == AK_Undefined) {
+            continue;
+        }
+        if (value_index < count && ast->nodes[value_index].kind == AK_FfiDef) {
+            index->node_flags[value_index] |= SEMA_COLLECT_WRAPPED_FFI;
+        }
+    }
+    for (u32 i = 0; i < array_count(sema->decls); ++i) {
+        u32  symbol  = sema->decls[i].symbol_handle;
+        bool created = false;
+        u32* slot    = map_entry(&index->decl_by_symbol,
+                              (string){.data = (u8*)&symbol, .count = 4},
+                              &created);
+        if (created) {
+            *slot = i;
+        }
+    }
+}
+
+internal void sema_collect_index_done(SemaCollectIndex* index)
+{
+    array_free(index->node_flags);
+    map_done(&index->decl_by_symbol);
+}
+
+internal u32 sema_collect_find_decl(SemaCollectIndex* index, u32 symbol)
+{
+    u32* slot = map_find(&index->decl_by_symbol,
+                         (string){.data = (u8*)&symbol, .count = 4});
+    return slot != NULL ? *slot : sema_no_decl();
+}
+
+// Record a newly pushed declaration; the first declaration of a symbol wins,
+// as with sema_find_decl's linear search.
+internal void sema_collect_note_decl(SemaCollectIndex* index, const Sema* sema)
+{
+    u32  decl    = (u32)array_count(sema->decls) - 1;
+    u32  symbol  = sema->decls[decl].symbol_handle;
+    bool created = false;
+    u32* slot    = map_entry(&index->decl_by_symbol,
+                          (string){.data = (u8*)&symbol, .count = 4},
+                          &created);
+    if (created) {
+        *slot = decl;
+    }
+}
+
 internal bool sema_collect_decls_in_range(const Lexer*           lexer,
                                           const Ast*             ast,
                                           const FrontEndOptions* options,
                                           u32                    first_node,
                                           u32                    end_node,
-                                          u32   current_body_node_index,
-                                          Sema* sema)
+                                          u32 current_body_node_index,
+                                          SemaCollectIndex* index,
+                                          Sema*             sema)
 {
     for (u32 i = first_node; i < end_node; ++i) {
         const AstNode* node = &ast->nodes[i];
@@ -7347,7 +7447,8 @@ internal bool sema_collect_decls_in_range(const Lexer*           lexer,
                 // pragmas belong to the method's lexical scope, not the impl.
                 if ((method_node->kind == AK_Bind ||
                      method_node->kind == AK_Pragma) &&
-                    sema_node_is_inside_function_body(ast, method_node_index)) {
+                    (index->node_flags[method_node_index] &
+                     SEMA_COLLECT_IN_FN_BODY)) {
                     continue;
                 }
                 if (method_node->kind == AK_Pragma) {
@@ -7443,6 +7544,7 @@ internal bool sema_collect_decls_in_range(const Lexer*           lexer,
                                .import_module_index = sema_no_decl(),
                                .import_decl_index   = sema_no_decl(),
                            });
+                sema_collect_note_decl(index, sema);
                 array_push(
                     sema->methods,
                     (SemaMethod){
@@ -7490,6 +7592,7 @@ internal bool sema_collect_decls_in_range(const Lexer*           lexer,
                                                  body->a,
                                                  body->b,
                                                  info->body_node_index,
+                                                 index,
                                                  sema)) {
                     return false;
                 }
@@ -7503,52 +7606,23 @@ internal bool sema_collect_decls_in_range(const Lexer*           lexer,
             node->kind != AK_FfiDef) {
             continue;
         }
-        if (sema_node_is_inside_function_body(ast, i)) {
+        if (index->node_flags[i] &
+            (SEMA_COLLECT_IN_FN_BODY | SEMA_COLLECT_IN_IMPL_BODY |
+             SEMA_COLLECT_IN_TRAIT_BODY)) {
             continue;
         }
-        if (sema_node_is_inside_impl_body(ast, i)) {
+        // Function-scope lookup scans the AST; only a binding to this exact
+        // FFI node can wrap it.
+        if (node->kind == AK_FfiDef &&
+            (index->node_flags[i] & SEMA_COLLECT_WRAPPED_FFI)) {
             continue;
-        }
-        if (sema_node_is_inside_trait_body(ast, i)) {
-            continue;
-        }
-        if (node->kind == AK_FfiDef) {
-            bool wrapped_by_binding = false;
-            for (u32 j = 0; j < array_count(ast->nodes); ++j) {
-                const AstNode* candidate = &ast->nodes[j];
-                if (candidate->kind != AK_Bind &&
-                    candidate->kind != AK_Variable) {
-                    continue;
-                }
-
-                u32            candidate_value_index = candidate->b;
-                const AstNode* candidate_value =
-                    &ast->nodes[candidate_value_index];
-                if (candidate_value->kind == AK_AnnotatedValue) {
-                    candidate_value_index = candidate_value->b;
-                } else if (candidate_value->kind == AK_ZeroInit ||
-                           candidate_value->kind == AK_Undefined) {
-                    continue;
-                }
-
-                // Function-scope lookup scans the AST; only a binding to
-                // this exact FFI node can wrap it.
-                if (candidate_value_index == i &&
-                    !sema_node_is_inside_function_body(ast, j)) {
-                    wrapped_by_binding = true;
-                    break;
-                }
-            }
-            if (wrapped_by_binding) {
-                continue;
-            }
         }
 
         u32 symbol_handle       = node->kind == AK_FfiDef
                                       ? ast->ffi_infos[node->a].symbol_handle
                                       : ast_get_symbol(node);
 
-        u32 existing_decl_index = sema_find_decl(sema, symbol_handle);
+        u32 existing_decl_index = sema_collect_find_decl(index, symbol_handle);
         if (existing_decl_index != sema_no_decl()) {
             const SemaDecl* existing_decl = &sema->decls[existing_decl_index];
             return error_0301_duplicate_binding(
@@ -7604,6 +7678,7 @@ internal bool sema_collect_decls_in_range(const Lexer*           lexer,
                        .import_module_index = sema_no_decl(),
                        .import_decl_index   = sema_no_decl(),
                    });
+        sema_collect_note_decl(index, sema);
     }
     return true;
 }
@@ -7613,8 +7688,18 @@ internal bool sema_collect_decls(const Lexer*           lexer,
                                  const FrontEndOptions* options,
                                  Sema*                  sema)
 {
-    return sema_collect_decls_in_range(
-        lexer, ast, options, 0, (u32)array_count(ast->nodes), U32_MAX, sema);
+    SemaCollectIndex index = {0};
+    sema_collect_index_init(&index, ast, sema);
+    bool ok = sema_collect_decls_in_range(lexer,
+                                          ast,
+                                          options,
+                                          0,
+                                          (u32)array_count(ast->nodes),
+                                          U32_MAX,
+                                          &index,
+                                          sema);
+    sema_collect_index_done(&index);
+    return ok;
 }
 
 internal bool
