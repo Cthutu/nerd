@@ -1,0 +1,3 @@
+-- An untyped float constant in a module that never names f32, so the
+-- module's own type table has no f32 entry for importers to borrow.
+pub third :: 0.333333333333333333333333333333

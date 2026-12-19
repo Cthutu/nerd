@@ -6645,21 +6645,26 @@ llvm_emit_imported_constant_value(LlvmFunctionContext* ctx,
                 result = llvm_coerce_value_to_type(
                     &source_ctx, result, source_value->type_index);
             }
-            if (result_type != sema_no_type() &&
-                llvm_float_bits(ctx->sema, result_type) > 0 &&
-                (llvm_type_kind(source_ctx.sema, result.type_index) ==
-                     STK_UntypedInteger ||
-                 llvm_type_kind(source_ctx.sema, result.type_index) ==
-                     STK_UntypedFloat)) {
-                result = llvm_coerce_value_to_type(
-                    &source_ctx,
-                    result,
-                    llvm_builtin_type(source_ctx.sema,
-                                      llvm_type_kind(ctx->sema, result_type)));
-            }
+            SemaTypeKind source_kind =
+                llvm_type_kind(source_ctx.sema, result.type_index);
+            bool coerce_untyped = result.ok && result_type != sema_no_type() &&
+                                  llvm_float_bits(ctx->sema, result_type) > 0 &&
+                                  (source_kind == STK_UntypedInteger ||
+                                   source_kind == STK_UntypedFloat);
             llvm_render_sema_done(&source_storage);
             ctx->next_temp  = source_ctx.next_temp;
             ctx->next_label = source_ctx.next_label;
+            if (coerce_untyped) {
+                // Round in the caller's context: the source module's type
+                // table need not contain the target float type (for example
+                // f32 in a module that never names it).
+                u32 untyped = llvm_builtin_type(ctx->sema, source_kind);
+                if (untyped != sema_no_type()) {
+                    result.type_index = untyped;
+                    result =
+                        llvm_coerce_value_to_type(ctx, result, result_type);
+                }
+            }
             if (result.ok && result_type != sema_no_type()) {
                 result.type_index = result_type;
             }

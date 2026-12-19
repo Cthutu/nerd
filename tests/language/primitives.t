@@ -866,3 +866,18 @@ main :: fn () {
 local and imported float constants round to f32
 ¬
 ¬
+
+=== case: untyped-float-import-without-local-f32 ===
+use test.untyped_float_only
+accept :: fn (value: f32) -> f32 { return value }
+main :: fn () {
+    value := accept(third)
+    assert value > 0.333 && value < 0.334
+    prn("imported constant rounds to f32 without a local f32 type")
+}
+¬
+0
+¬
+imported constant rounds to f32 without a local f32 type
+¬
+¬
