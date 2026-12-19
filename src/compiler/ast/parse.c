@@ -6286,6 +6286,18 @@ Ast ast_parse(Lexer* lexer)
         if (!ast_parse_top_level_item(&state)) {
             goto error;
         }
+        // An item may stop after peeking at the next item's first token, so
+        // each item ends where the next one starts (fixed up below).
+        array_push(state.top_items,
+                   ((AstTopItem){
+                       .first_token = state.start_token_index,
+                       .end_token   = (u32)array_count(lexer->tokens),
+                       .first_node  = state.start_node_index,
+                       .end_node    = (u32)array_count(state.nodes),
+                   }));
+    }
+    for (usize i = 1; i < array_count(state.top_items); ++i) {
+        state.top_items[i - 1].end_token = state.top_items[i].first_token;
     }
 
     array_free(state.pending_plex_fields);
@@ -6327,6 +6339,7 @@ Ast ast_parse(Lexer* lexer)
         .impls                 = state.impls,
         .for_items             = state.for_items,
         .fors                  = state.fors,
+        .top_items             = state.top_items,
     };
 
 error:
@@ -6367,7 +6380,8 @@ error:
                     .pragmas               = state.pragmas,
                     .impls                 = state.impls,
                     .for_items             = state.for_items,
-                    .fors                  = state.fors});
+                    .fors                  = state.fors,
+                    .top_items             = state.top_items});
     return (Ast){0};
 }
 
@@ -6413,6 +6427,7 @@ void ast_done(Ast* ast)
     array_free(ast->impls);
     array_free(ast->for_items);
     array_free(ast->fors);
+    array_free(ast->top_items);
     *ast = (Ast){0};
 }
 

@@ -230,6 +230,10 @@ bool compile(NerdSource                source,
         .release             = artifacts->release,
         .require_entry_point = artifacts->require_entry_point,
         .keywords            = artifacts->keywords,
+        // Library outputs export names that need not appear in their source
+        // (public re-exports), so only executables skip unreachable imports.
+        .prune_unused_decls =
+            artifacts->output_kind == NERD_BUILD_OUTPUT_Executable,
     };
 
     ProgramInfo program = {0};

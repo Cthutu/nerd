@@ -834,6 +834,10 @@ main :: fn () {}
         "kind": 9
       },
       {
+        "label": "prune_reach",
+        "kind": 9
+      },
+      {
         "label": "public_impl",
         "kind": 9
       },
@@ -859,6 +863,10 @@ main :: fn () {}
       },
       {
         "label": "source_tests",
+        "kind": 9
+      },
+      {
+        "label": "untyped_float_only",
         "kind": 9
       }
     ]

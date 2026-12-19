@@ -91,6 +91,16 @@ pub open :: fn (path: string) -> i32 {
 If the assertion fails, compilation stops with a platform assertion diagnostic.
 Unlike a block `on`, `assert on` does not introduce a nested declaration region.
 
+## Unreachable Imported Declarations
+
+Executable builds and `nerd check` skip top-level declarations of imported
+modules that the program cannot reach by name. Skipped declarations are not
+type-checked, lowered or emitted, so an error inside an unused library
+declaration does not fail a build. A program that fails to compile is always
+re-checked in full, and the root module, `core`, impls, tests, globals and
+constants initialised by calls are never skipped. Library outputs and the
+language server analyse every declaration.
+
 ## Visibility
 
 Only `pub` top-level declarations are exported. `program_collect_module_exports`

@@ -56,7 +56,10 @@ implicit core imports. The loader emits them after successful semantic analysis.
 They support an estimate of dependency-constrained work. The LLVM render batch
 has no dependency scheduling. Its dispatch-delay record includes startup and
 waiting behind earlier module tasks; it is not a dependency-ready timestamp.
-Lex/parse includes local conditional-block selection.
+Lex/parse includes local conditional-block selection. Executable builds and
+`check` emit one `prune unreachable declarations` record with an empty module
+name, followed by fresh lex/parse records for each module that lost
+declarations. Set `NERD_PRUNE=0` to measure a build without pruning.
 LLVM sidecar re-rendering has its own phase when requested. Tool phases distinguish
 `opt`, `llc`, the linker and the archiver. The existing human-readable backend
 summary still groups these under its output-operation phase.

@@ -418,9 +418,8 @@ import import.3 stack_push from module.test.generics(test.generics).decl.N: <unk
 import import.4 stack_pop from module.test.generics(test.generics).decl.N: <unknown>
 import import.5 Box from module.test.generics(test.generics).decl.N: <unknown>
 import import.6 make_box from module.test.generics(test.generics).decl.N: <unknown>
-import import.7 pick from module.test.generics(test.generics).decl.N: <unknown>
-import import.8 prn_text from module.core(core).decl.N: fn (string) -> void
-import import.9 prn_empty from module.core(core).decl.N: fn () -> void
+import import.7 prn_text from module.core(core).decl.N: fn (string) -> void
+import import.8 prn_empty from module.core(core).decl.N: fn () -> void
 bind prn = import.0
 bind input = import.1
 bind Stack = import.2
@@ -428,9 +427,8 @@ bind stack_push = import.3
 bind stack_pop = import.4
 bind Box = import.5
 bind make_box = import.6
-bind pick = import.7
-bind prn_text = import.8
-bind prn_empty = import.9
+bind prn_text = import.7
+bind prn_empty = import.8
 bind main = fn.0
 bind Stack = type.0
 bind Box = type.1
@@ -443,7 +441,7 @@ func fn.0() -> void {
   let last: i32 = i32 call bind.4(stack_pop_g_5d10045a)(^plex { [..]i32 data } address_of(plex { [..]i32 data } local.0(stack)))
   let first: i32 = i32 call bind.4(stack_pop_g_5d10045a)(^plex { [..]i32 data } address_of(plex { [..]i32 data } local.0(stack)))
   let box: plex { string value } = plex { string value } call bind.6(make_box_g_5b339127)(string "ok")
-  expr void call bind.8(prn_text)(string interpolate(i32 local.1(last), <unknown> " ", i32 local.2(first), <unknown> " ", string field(plex { string value } local.3(box), value)))
+  expr void call bind.7(prn_text)(string interpolate(i32 local.1(last), <unknown> " ", i32 local.2(first), <unknown> " ", string field(plex { string value } local.3(box), value)))
 }
 ¬
 ; nerd llvm-ir 0

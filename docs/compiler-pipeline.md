@@ -12,8 +12,17 @@ The current stage order is:
 
 1. `lex`
 2. `ast_parse`
-3. `sema_analyse`
-4. `hir_generate`
+3. `front_end_prune_unused_decls` (executable builds and `check`), followed by
+   `lex` and `ast_parse` of each pruned module
+4. `sema_analyse`
+5. `hir_generate`
+
+Pruning runs once every module of the program is parsed and before any is
+checked. It blanks out the top-level declarations of imported modules that the
+program cannot reach, keeping every byte offset, so later stages only see what
+the program uses. A failed pruned attempt is retried without pruning, which
+keeps diagnostics identical to a full analysis. See
+[compiler internals](overviews/INTERNALS.md#pruning-unreachable-imported-declarations).
 
 The front end returns `FrontEndState`, which contains:
 

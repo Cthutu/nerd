@@ -100,6 +100,7 @@ typedef struct {
     Array(AstImplInfo) impls;
     Array(u32) for_items;
     Array(AstForInfo) fors;
+    Array(AstTopItem) top_items;
 
     // Current top-level expression start
     // u32 expr_start_node_index;

@@ -514,6 +514,17 @@ typedef struct {
     u32 else_block_index;
 } AstForInfo;
 
+// Source extent of one item in the file's outermost top-level sequence. Nested
+// items inside top-level `on` bodies belong to their enclosing item. The
+// program loader uses these extents to prune unreachable imported
+// declarations; token ranges and node ranges are both end-exclusive.
+typedef struct {
+    u32 first_token;
+    u32 end_token;
+    u32 first_node;
+    u32 end_node;
+} AstTopItem;
+
 typedef struct {
     Array(AstNode) nodes;
     Array(AstGenericParams) generic_params;
@@ -552,6 +563,7 @@ typedef struct {
     Array(AstImplInfo) impls;
     Array(u32) for_items;
     Array(AstForInfo) fors;
+    Array(AstTopItem) top_items;
 } Ast;
 
 Ast  ast_parse(Lexer* lexer);

@@ -115,6 +115,11 @@ requirements permit foreign CRT/TLS and libc linking. See [toolchain setup](docs
   Further test consolidation or shared LLVM/C baselines must demonstrate fewer
   compiler/tool launches while retaining IR, ABI, platform and cleanup assertions.
 - Continue [debugger follow-up](DEBUGGER.md#remaining-work).
+- Large imports remain slow where pruning is off (language server, library
+  outputs): importing all of `std.vulkan` still costs root-module checking
+  (`sema_ensure_module_export_decl` searches every declaration per import) and
+  root LLVM rendering. Pruning also keeps whole top-level `on` blocks, so
+  platform modules that wrap their API in one block are not pruned yet.
 
 ## Deferred ideas
 

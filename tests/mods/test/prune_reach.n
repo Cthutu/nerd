@@ -1,0 +1,36 @@
+-- Fixture for pruning unreachable imported declarations. The importing test
+-- uses `scaled` and `absolute` only; everything else is either reached
+-- through them or must be skipped without being checked.
+
+-- Reached through `scaled`'s signature and body.
+pub Pair :: plex {
+    left  Inner
+    right i32
+}
+
+-- Reached only through Pair's field type.
+pub Inner :: plex {
+    value i32
+}
+
+-- Reached only through `scaled`'s body.
+SCALE :: 3
+
+pub scaled :: fn (pair: Pair) => (pair.left.value + pair.right) * SCALE
+
+-- Never referenced: these would fail checking if they were analysed.
+pub unused_broken :: fn () -> i32 {
+    return "not an integer"
+}
+
+pub UnusedBrokenType :: plex {
+    field NoSuchType
+}
+
+pub ffi "c" {
+    -- Reached from the importing program.
+    absolute :: abs (value: i32) -> i32
+
+    -- Never referenced: its parameter type does not exist.
+    unused_foreign :: labs (value: NoSuchType) -> i64
+}

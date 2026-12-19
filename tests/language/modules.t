@@ -389,17 +389,13 @@ module module.0(modules.input)
 import module.1(test.folder_mod)
 import module.2(test.folder_priority)
 import import.0 answer from module.1(test.folder_mod).decl.0: fn () -> i32
-import import.1 label from module.1(test.folder_mod).decl.1: string
-import import.2 priority_answer from module.2(test.folder_priority).decl.0: fn () -> i32
+import import.1 priority_answer from module.2(test.folder_priority).decl.0: fn () -> i32
 bind answer = import.0
-bind label = import.1
-bind priority_answer = import.2
+bind priority_answer = import.1
 bind priority = module.3
 bind main = fn.0
-bind label = value.0
-const value.0: string
 func fn.0() -> i32 {
-  return i32 add(i32 call bind.0(answer)(), i32 call fn () -> i32 field(module bind.3(priority), priority_answer)())
+  return i32 add(i32 call bind.0(answer)(), i32 call fn () -> i32 field(module bind.2(priority), priority_answer)())
 }
 ¬
 ; nerd llvm-ir 0
@@ -873,6 +869,26 @@ main :: fn () -> i32 {
 }
 ¬
 0
+¬
+
+¬
+
+¬
+
+=== case: unreachable-imported-declarations ===
+-- Imported declarations the program cannot reach are skipped before checking,
+-- so unused broken declarations in test.prune_reach do not fail the build.
+use test.prune_reach
+
+main :: fn () -> i32 {
+    pair := Pair { left: { value: 2 } right: 5 }
+    prn($"scaled={scaled(pair)} absolute={absolute(-4)}")
+    return 0
+}
+¬
+0
+¬
+scaled=21 absolute=4
 ¬
 
 ¬

@@ -636,8 +636,10 @@ The compiler front end currently runs:
 
 1. lexing
 2. AST parsing
-3. semantic analysis
-4. HIR generation
+3. pruning of unreachable imported declarations (executable builds and
+   `check`; see below)
+4. semantic analysis
+5. HIR generation
 
 The back end currently runs:
 
@@ -1614,6 +1616,38 @@ publish changed module records only after joining. The active type substitution
 and semantic scratch arena are thread-local, with scoped task cleanup. Common
 core imports currently serialize checking; this deliberately preserves generic
 instantiation order rather than promising parallel checking for every graph.
+
+### Pruning unreachable imported declarations
+
+Executable builds (`build`, `run`, `test`) and `check` set
+`FrontEndOptions.prune_unused_decls`, which sends even single-job builds through
+scheduled discovery. Once every module is parsed and before any is checked,
+`src/compiler/build/front/prune.c` finds the top-level declarations of imported
+modules that the program could reach, so large generated bindings such as
+`std.vulkan` cost close to nothing when mostly unused.
+
+The parser records each outermost top-level item's token and node extents in
+`Ast.top_items`. Reachability is a name-based fixpoint over those items: roots
+are every item in the root module and `core` (which the compiler references
+implicitly), plus every imported item that is not a plain declaration (impls,
+uses, tests, build blocks, top-level `on` blocks, traits, globals and constants
+whose initialisers contain calls). A prunable constant, function, type or FFI
+function becomes reachable when any reachable item contains a symbol token with
+its name, in any module. Pragmas stay attached to the item they precede, and
+`ffi` blocks are split into one unit per foreign function. The rule ignores
+scoping, so it can only keep too much.
+
+Unreachable items are blanked with spaces in a copy of the module source;
+newlines are kept, so offsets, lines and columns are unchanged, and folder-module
+fragments still view the original text. The pruned modules are lexed and parsed
+again, and checking, HIR and LLVM never see the removed items. If the pruned
+attempt fails for any reason, the serial retry below runs without pruning, so
+failing programs report exactly the diagnostics of a full analysis and a pruning
+mistake can only cost time. Errors inside unreachable library declarations are
+therefore not reported by successful builds. Library outputs (`--obj`, `--lib`,
+`--dll`) keep full analysis because public re-exports can export names that do
+not appear in their source; tooling, verbose dumps and legacy memory profiling
+keep the serial loader. `NERD_PRUNE=0` disables pruning for comparison.
 
 The coordinator buffers phase records at their original DFS positions. Failed
 scheduled attempts discard captured output and retry the original serial loader;

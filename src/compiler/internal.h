@@ -18,6 +18,7 @@
 
 #define COMPILER_PHASE_LEX "tokenise source text"
 #define COMPILER_PHASE_PARSE "parse tokens into AST"
+#define COMPILER_PHASE_PRUNE "prune unreachable declarations"
 #define COMPILER_PHASE_SEMA "analyse AST semantics"
 #define COMPILER_PHASE_HIR_GEN "generate HIR from sema"
 #define COMPILER_PHASE_C_RENDER "render C"

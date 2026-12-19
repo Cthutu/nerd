@@ -72,6 +72,7 @@ int compiler_cmd_check(const NerdCheckConfig* config)
         .require_entry_point = true,
         .skip_hir_generation = true,
         .keywords            = config->keywords,
+        .prune_unused_decls  = true,
     };
 
     ProgramInfo program = {0};

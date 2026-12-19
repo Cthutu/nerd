@@ -1752,6 +1752,61 @@ program_collect_module_dependencies(ProgramInfo*           program,
     return true;
 }
 
+// Every module has been parsed and none has been checked: blank out the
+// imported declarations that the program cannot reach and parse those modules
+// again, so checking, lowering and rendering never see them.
+internal bool program_prune_unused_decls(ProgramInfo*           program,
+                                         const FrontEndOptions* options)
+{
+    TimingProbe     probe = timing_probe_begin();
+    ThreadTimePoint start = thread_time_now();
+
+    u32 core              = U32_MAX;
+    for (u32 i = 0; i < array_count(program->modules); ++i) {
+        if (string_eq_cstr(program->modules[i].qualified_name, "core")) {
+            core = i;
+            break;
+        }
+    }
+    u32 pruned_count = 0;
+    Array(string) sources =
+        front_end_prune_unused_decls(program,
+                                     program->root_module_index,
+                                     core,
+                                     &program->arena,
+                                     &pruned_count);
+
+    bool ok = true;
+    for (u32 i = 0; ok && i < array_count(sources); ++i) {
+        if (sources[i].data == NULL) {
+            continue;
+        }
+        ModuleInfo* module                 = &program->modules[i];
+        // Keep the path and part fragments: fragments still view the original
+        // text, so any rendered source line shows what the user wrote.
+        NerdSource  source                 = module->front_end.lexer.source;
+        source.source                      = sources[i];
+        FrontEndOptions module_options     = *options;
+        module_options.require_entry_point = false;
+        front_end_results_done(&module->front_end);
+        ok = program_front_end_parse_only(
+            source, &module_options, NULL, &module->front_end);
+    }
+    array_free(sources);
+
+    ThreadTimePoint end = thread_time_now();
+    if (program_task_result != NULL) {
+        array_push(program_task_result->phases,
+                   ((ProgramPhaseResult){
+                       .phase    = COMPILER_PHASE_PRUNE,
+                       .probe    = timing_probe_finish(probe),
+                       .duration = thread_time_elapsed(start, end),
+                       .success  = ok,
+                   }));
+    }
+    return ok;
+}
+
 internal bool program_front_end_attempt(NerdSource             source,
                                         const FrontEndOptions* options,
                                         Timing*                timing,
@@ -1768,7 +1823,8 @@ internal bool program_front_end_attempt(NerdSource             source,
         .root_module_index = 0,
     };
     arena_init(&program.arena);
-    if (effective_options.jobs > 1 && !effective_options.verbose &&
+    if ((effective_options.jobs > 1 || effective_options.prune_unused_decls) &&
+        !effective_options.verbose &&
         effective_options.module_source_loader == NULL &&
         getenv("NERD_MEMORY_PROFILE") == NULL) {
         program.load_state  = ALLOC(sizeof(*program.load_state));
@@ -1841,6 +1897,11 @@ internal bool program_front_end_attempt(NerdSource             source,
 
     if (program.load_state != NULL && program_task_result != NULL) {
         program_defer_check(&program, program.root_module_index);
+        if (effective_options.prune_unused_decls &&
+            !program_prune_unused_decls(&program, &effective_options)) {
+            program_info_done(&program);
+            return false;
+        }
         if (!program_check_discovered(&program, &effective_options)) {
             program_info_done(&program);
             return false;
@@ -1888,14 +1949,26 @@ bool front_end_program(NerdSource             source,
                        Timing*                timing,
                        ProgramInfo*           out_program)
 {
-    if (options == NULL || options->jobs <= 1 || options->verbose ||
+    // Pruning needs every module parsed before any is checked, which is the
+    // deferred discovery path, so it runs even for a single job. Tooling and
+    // verbose dumps keep the full serial analysis. NERD_PRUNE=0 disables it.
+    cstr prune_env = getenv("NERD_PRUNE");
+    bool prune     = options != NULL && options->prune_unused_decls &&
+                 !(prune_env != NULL && strcmp(prune_env, "0") == 0);
+    if (options == NULL || (options->jobs <= 1 && !prune) || options->verbose ||
         options->module_source_loader != NULL ||
         options->keep_partial_results || options->keep_decl_error_results ||
         getenv("NERD_MEMORY_PROFILE") != NULL) {
         FrontEndOptions serial =
             options ? *options : (FrontEndOptions){.require_entry_point = true};
-        serial.jobs = 1;
+        serial.jobs               = 1;
+        serial.prune_unused_decls = false;
         return program_front_end_attempt(source, &serial, timing, out_program);
+    }
+    FrontEndOptions attempt    = *options;
+    attempt.prune_unused_decls = prune;
+    if (attempt.jobs == 0) {
+        attempt.jobs = 1;
     }
     // Discovery can encounter a later parse error before an earlier semantic
     // error. Publish nothing until success; on failure rerun the original DFS
@@ -1906,17 +1979,34 @@ bool front_end_program(NerdSource             source,
     ProgramTaskResult* previous_task = program_task_result;
     program_task_result              = &result;
     ProgramInfo program              = {0};
-    bool        ok = program_front_end_attempt(source, options, NULL, &program);
+    // The program frees its root's fragments, including after a failed
+    // attempt. Give this attempt its own copy so a serial retry still has the
+    // caller's array; on success the copy replaces it.
+    NerdSource  attempt_source       = source;
+    if (source.fragments != NULL) {
+        attempt_source.fragments = NULL;
+        array_requires_size(attempt_source.fragments,
+                            array_count(source.fragments));
+        memcpy(attempt_source.fragments,
+               source.fragments,
+               array_count(source.fragments) * sizeof(*source.fragments));
+    }
+    bool ok =
+        program_front_end_attempt(attempt_source, &attempt, NULL, &program);
     program_task_result = previous_task;
     error_context_select(previous);
     if (!ok) {
+        // A failed pruned attempt is rerun in full, so a program that fails
+        // reports exactly the diagnostics an unpruned build would.
         error_context_done(&result.diagnostics);
         array_free(result.phases);
-        FrontEndOptions serial = *options;
-        serial.jobs            = 1;
+        FrontEndOptions serial    = *options;
+        serial.jobs               = 1;
+        serial.prune_unused_decls = false;
         return program_front_end_attempt(source, &serial, timing, out_program);
     }
     program_task_publish(&result, timing);
+    array_free(source.fragments);
     if (out_program != NULL) {
         *out_program = program;
         program_rebind_sema_programs(out_program);
