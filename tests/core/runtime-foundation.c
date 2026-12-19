@@ -144,6 +144,9 @@ static void check_variadic(int tag, ...)
 {
     NrtVaList* cursor = nrt_va_create();
     CHECK(cursor->owner == cursor && cursor->next == NULL);
+    // C23's va_start ignores its second argument, so mark tag as used to
+    // keep -Wunused-parameter quiet on compilers that implement that rule.
+    (void)tag;
     va_start(cursor->args, tag);
     CHECK(nrt_va_next_i32(cursor) == 42);
     NrtVaList* copy = nrt_va_copy(cursor);
