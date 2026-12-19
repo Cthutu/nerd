@@ -2,7 +2,12 @@
 --
 -- Copyright (C) 2026 Matt Davies
 --
--- Provides thin FFI bindings to the Vulkan API.
+-- Provides FFI bindings to the Vulkan API. The complete API surface (types,
+-- constants, PFN_ function-pointer types and loader-exported commands for core
+-- Vulkan 1.0 to 1.4 and the KHR and EXT extensions) is generated into the api.n
+-- module part by build/gen_vulkan.py. This file holds the hand-written helpers:
+-- version packing, layer names, window-surface creation, result text and
+-- Display implementations.
 
 build {
     on "windows" {
@@ -12,91 +17,55 @@ build {
 
 use std.frame
 
--- Common Vulkan types
-pub VkBool32              :: u32
-pub VkFlags               :: u32
-pub VkResult              :: i32
-pub VkObjectType          :: i32
-pub vkStructureType       :: i32
-pub vkInstanceCreateFlags :: u32
-pub VkInstance            :: ^void
-pub VkPhysicalDevice      :: ^VkPhysicalDevice_T
-pub VkDevice              :: ^void
-pub VkSurfaceKHR          :: ^void
-pub VkDeviceSize          :: u64
-pub VkPhysicalDeviceType  :: i32
-pub VkSampleCountFlags    :: VkFlags
-pub VkSampleCountFlagBits :: u32
-pub VkQueueFlags          :: VkFlags
-pub VkQueueFlagBits       :: u32
+-- The Windows loader uses vulkan-1.dll; Linux uses libvulkan.so.
+on "windows" {
 
--- Opaque dispatchable handle. Never dereference or allocate this placeholder.
-pub VkPhysicalDevice_T :: plex #c {
+    use os.windows
+
+    VULKAN_LIBRARY :: "vulkan-1"
+
 }
 
-pub VK_FALSE : VkBool32 : 0
-pub VK_TRUE  : VkBool32 : 1
+on "linux" {
 
-pub VK_API_VERSION_1_0 : u32 = (1 << 22) | (0 << 12) | 0
-pub VK_API_VERSION_1_1 : u32 = (1 << 22) | (1 << 12) | 0
-pub VK_API_VERSION_1_2 : u32 = (1 << 22) | (2 << 12) | 0
-pub VK_API_VERSION_1_3 : u32 = (1 << 22) | (3 << 12) | 0
-pub VK_API_VERSION_1_4 : u32 = (1 << 22) | (4 << 12) | 0
+    VULKAN_LIBRARY :: "vulkan"
 
--- Common Vulkan extension names and specification revisions. Source: Khronos
--- Vulkan-Headers v1.4.357 registry/vk.xml. Names are null-terminated strings
--- for ppEnabledExtensionNames. Declarations do not imply runtime availability;
--- query support before enabling.
+}
 
--- Debugging and validation (instance extensions)
-pub VK_EXT_DEBUG_UTILS_SPEC_VERSION         : u32 : 2
-pub VK_EXT_DEBUG_REPORT_SPEC_VERSION        : u32 : 10
-pub VK_EXT_VALIDATION_FEATURES_SPEC_VERSION : u32 : 6
-pub VK_EXT_VALIDATION_FLAGS_SPEC_VERSION    : u32 : 3
-pub VK_EXT_LAYER_SETTINGS_SPEC_VERSION      : u32 : 2
+-- Packs a Vulkan API version. variant is 0 for Vulkan; major, minor and patch
+-- follow the specification's 7, 10 and 12-bit field widths.
+pub vk_make_api_version :: fn (variant : u32,
+                               major   : u32,
+                               minor   : u32,
+                               patch   : u32) -> u32 {
+    return (variant << 29) | (major << 22) | (minor << 12) | patch
+}
 
-pub VK_EXT_DEBUG_UTILS_EXTENSION_NAME         :: c"VK_EXT_debug_utils"
-pub VK_EXT_DEBUG_REPORT_EXTENSION_NAME        :: c"VK_EXT_debug_report"
-pub VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME :: c"VK_EXT_validation_features"
-pub VK_EXT_VALIDATION_FLAGS_EXTENSION_NAME    :: c"VK_EXT_validation_flags"
-pub VK_EXT_LAYER_SETTINGS_EXTENSION_NAME      :: c"VK_EXT_layer_settings"
+-- Returns the variant field of a packed API version.
+pub vk_api_version_variant :: fn (version: u32) => version >> 29
 
--- Presentation (instance extensions)
-pub VK_EXT_SWAPCHAIN_COLOR_SPACE_SPEC_VERSION   : u32 : 5
-pub VK_EXT_HEADLESS_SURFACE_SPEC_VERSION        : u32 : 1
-pub VK_KHR_SURFACE_SPEC_VERSION                 : u32 : 25
-pub VK_KHR_XLIB_SURFACE_SPEC_VERSION            : u32 : 6
-pub VK_KHR_XCB_SURFACE_SPEC_VERSION             : u32 : 6
-pub VK_KHR_WAYLAND_SURFACE_SPEC_VERSION         : u32 : 6
-pub VK_KHR_WIN32_SURFACE_SPEC_VERSION           : u32 : 6
-pub VK_KHR_PORTABILITY_ENUMERATION_SPEC_VERSION : u32 : 1
+-- Returns the major version field of a packed API version.
+pub vk_api_version_major :: fn (version: u32) => (version >> 22) & 0x7F
 
-pub VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME   ::
-                                                     c"VK_EXT_swapchain_colorspace"
-pub VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME        :: c"VK_EXT_headless_surface"
-pub VK_KHR_SURFACE_EXTENSION_NAME                 :: c"VK_KHR_surface"
-pub VK_KHR_XLIB_SURFACE_EXTENSION_NAME            :: c"VK_KHR_xlib_surface"
-pub VK_KHR_XCB_SURFACE_EXTENSION_NAME             :: c"VK_KHR_xcb_surface"
-pub VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME         :: c"VK_KHR_wayland_surface"
-pub VK_KHR_WIN32_SURFACE_EXTENSION_NAME           :: c"VK_KHR_win32_surface"
-pub VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME ::
-                                                     c"VK_KHR_portability_enumeration"
+-- Returns the minor version field of a packed API version.
+pub vk_api_version_minor :: fn (version: u32) => (version >> 12) & 0x3FF
 
--- Common device extensions
-pub VK_KHR_SWAPCHAIN_SPEC_VERSION              : u32 : 70
-pub VK_EXT_MEMORY_BUDGET_SPEC_VERSION          : u32 : 1
-pub VK_EXT_DESCRIPTOR_INDEXING_SPEC_VERSION    : u32 : 2
-pub VK_EXT_EXTENDED_DYNAMIC_STATE_SPEC_VERSION : u32 : 1
+-- Returns the patch version field of a packed API version.
+pub vk_api_version_patch :: fn (version: u32) => version & 0xFFF
 
-pub VK_KHR_SWAPCHAIN_EXTENSION_NAME              :: c"VK_KHR_swapchain"
-pub VK_EXT_MEMORY_BUDGET_EXTENSION_NAME          :: c"VK_EXT_memory_budget"
-pub VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME    ::
-                                                    c"VK_EXT_descriptor_indexing"
-pub VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME ::
-                                                    c"VK_EXT_extended_dynamic_state"
+-- Packed versions for VkApplicationInfo.apiVersion.
+pub VK_API_VERSION_1_0 : u32 : (1 << 22) | (0 << 12) | 0  -- Vulkan 1.0.
+pub VK_API_VERSION_1_1 : u32 : (1 << 22) | (1 << 12) | 0  -- Vulkan 1.1.
+pub VK_API_VERSION_1_2 : u32 : (1 << 22) | (2 << 12) | 0  -- Vulkan 1.2.
+pub VK_API_VERSION_1_3 : u32 : (1 << 22) | (3 << 12) | 0  -- Vulkan 1.3.
+pub VK_API_VERSION_1_4 : u32 : (1 << 22) | (4 << 12) | 0  -- Vulkan 1.4.
+
+-- Packed version of the headers that these bindings were generated from.
+pub VK_HEADER_VERSION_COMPLETE : u32 : (1 << 22) | (4 << 12) | VK_HEADER_VERSION
 
 -- Common development layer names for ppEnabledLayerNames. These are Nerd
 -- convenience constants for the names published by Khronos and LunarG.
+-- Extension names and specification versions are generated in api.n.
 pub VK_LAYER_KHRONOS_VALIDATION_LAYER_NAME :: c"VK_LAYER_KHRONOS_validation"
 pub VK_LAYER_KHRONOS_PROFILES_LAYER_NAME   :: c"VK_LAYER_KHRONOS_profiles"
 pub VK_LAYER_LUNARG_API_DUMP_LAYER_NAME    :: c"VK_LAYER_LUNARG_api_dump"
@@ -123,29 +92,6 @@ pub vk_get_extensions :: fn (debug: bool = no) -> []cstr {
     on debug => extensions[2] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME
     return extensions
 }
-
-pub VK_SUCCESS                        : VkResult = 0
-pub VK_NOT_READY                      : VkResult = 1
-pub VK_TIMEOUT                        : VkResult = 2
-pub VK_EVENT_SET                      : VkResult = 3
-pub VK_EVENT_RESET                    : VkResult = 4
-pub VK_INCOMPLETE                     : VkResult = 5
-pub VK_ERROR_OUT_OF_HOST_MEMORY       : VkResult = -1
-pub VK_ERROR_OUT_OF_DEVICE_MEMORY     : VkResult = -2
-pub VK_ERROR_INITIALIZATION_FAILED    : VkResult = -3
-pub VK_ERROR_DEVICE_LOST              : VkResult = -4
-pub VK_ERROR_MEMORY_MAP_FAILED        : VkResult = -5
-pub VK_ERROR_LAYER_NOT_PRESENT        : VkResult = -6
-pub VK_ERROR_EXTENSION_NOT_PRESENT    : VkResult = -7
-pub VK_ERROR_FEATURE_NOT_PRESENT      : VkResult = -8
-pub VK_ERROR_INCOMPATIBLE_DRIVER      : VkResult = -9
-pub VK_ERROR_TOO_MANY_OBJECTS         : VkResult = -10
-pub VK_ERROR_FORMAT_NOT_SUPPORTED     : VkResult = -11
-pub VK_ERROR_FRAGMENTED_POOL          : VkResult = -12
-pub VK_ERROR_SURFACE_LOST_KHR         : VkResult = -1000000000
-pub VK_ERROR_NATIVE_WINDOW_IN_USE_KHR : VkResult = -1000000001
-pub VK_SUBOPTIMAL_KHR                 : VkResult = 1000001003
-pub VK_ERROR_OUT_OF_DATE_KHR          : VkResult = -1000001004
 
 -- Returns a human-readable description of a Vulkan result. Unknown results
 -- include their numeric code in temp_arena storage, valid until the arena is
@@ -210,321 +156,83 @@ pub vk_result_to_string :: fn (result: VkResult) -> string {
         VK_ERROR_OUT_OF_DATE_KHR => "The surface has changed; "
             +"recreate the swapchain"
 
+        VK_ERROR_UNKNOWN => "An unknown error occurred; the input may be "
+            +"invalid "
+            +"or the implementation failed"
+
+        VK_ERROR_VALIDATION_FAILED => "A command failed because invalid usage "
+            +"was "
+            +"detected"
+
+        VK_ERROR_OUT_OF_POOL_MEMORY => "A pool memory allocation failed"
+
+        VK_ERROR_INVALID_EXTERNAL_HANDLE => "An external handle is not a valid "
+            +"handle of "
+            +"the specified type"
+
+        VK_ERROR_FRAGMENTATION => "A descriptor pool creation failed due to "
+            +"fragmentation"
+
+        VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS => "A buffer or memory "
+            +"allocation failed because "
+            +"the requested address is unavailable"
+
+        VK_PIPELINE_COMPILE_REQUIRED => "A requested pipeline creation would "
+            +"have "
+            +"required compilation"
+
+        VK_ERROR_NOT_PERMITTED => "The caller lacks the privileges for the "
+            +"requested operation"
+
+        VK_ERROR_INCOMPATIBLE_DISPLAY_KHR => "The display used by a swapchain "
+            +"is not "
+            +"compatible with the image layout"
+
+        VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT => "The DRM "
+            +"format modifier plane layout is "
+            +"invalid"
+
+        VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT => "The present timing queue is "
+            +"full"
+
+        VK_THREAD_IDLE_KHR => "A deferred operation is not complete and has no "
+            +"work for this thread"
+
+        VK_THREAD_DONE_KHR => "A deferred operation is not complete and has no "
+            +"remaining work to assign"
+
+        VK_OPERATION_DEFERRED_KHR => "The operation was deferred and is "
+            +"incomplete"
+
+        VK_OPERATION_NOT_DEFERRED_KHR => "The operation completed without "
+            +"being deferred"
+
+        VK_ERROR_COMPRESSION_EXHAUSTED_EXT => "An image creation failed "
+            +"because internal "
+            +"compression resources were exhausted"
+
+        VK_INCOMPATIBLE_SHADER_BINARY_EXT => "The provided shader binary is "
+            +"incompatible "
+            +"with this device"
+
+        VK_PIPELINE_BINARY_MISSING_KHR => "A pipeline binary was not found in "
+            +"the "
+            +"internal cache"
+
+        VK_ERROR_NOT_ENOUGH_SPACE_KHR => "The application did not provide "
+            +"enough space "
+            +"for the returned data"
+
         else => temp_arena.pr($"Unknown Vulkan result ({result})")
     }
 }
 
--- Vulkan structure that contains your application information.
-pub VkApplicationInfo :: plex #c {
-    sType              vkStructureType  -- Specifies the type of this structure
-                                        --     (always use
-                                        --     VK_STRUCTURE_TYPE_APPLICATION_INFO).
-    pNext              ^void            -- Pointer to extension-specific
-                                        --     structure.
-    pApplicationName   cstr             -- Name of the application.
-    applicationVersion u32              -- Version of the application.
-    pEngineName        cstr             -- Name of the engine.
-    engineVersion      u32              -- Version of the engine.
-    apiVersion         u32              -- Version of the Vulkan API (use
-                                        --     VK_API_VERSION_??? values).
-}
-
--- Various type identifiers for the different Vulkan structures.
-pub VK_STRUCTURE_TYPE_APPLICATION_INFO     : vkStructureType = 0
-pub VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO : vkStructureType = 1
-
--- Vulkan structure that contains configuration for the creation of a Vulkan
--- instance.
-pub VkInstanceCreateInfo :: plex #c {
-    sType                   vkStructureType        -- Specifies the type of this
-                                                   --     structure (always use
-                                                   --     VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO).
-    pNext                   ^void                  -- Pointer to
-                                                   --     extension-specific
-                                                   --     structure.
-    flags                   vkInstanceCreateFlags  -- Instance creation flags.
-    pApplicationInfo        ^VkApplicationInfo     -- Pointer to an instance of
-                                                   --     VkApplicationInfo
-                                                   --     containing application
-                                                   --     details.
-    enabledLayerCount       u32                    -- Number of global layers to
-                                                   --     enable.
-    ppEnabledLayerNames     ^cstr                  -- Pointer to an array of
-                                                   --     enabled layer names.
-    enabledExtensionCount   u32                    -- Number of global
-                                                   --     extensions to enable.
-    ppEnabledExtensionNames ^cstr                  -- Pointer to an array of
-                                                   --     enabled extension
-                                                   --     names.
-}
-
--- VK_EXT_debug_utils. Integer aliases preserve the Vulkan C ABI and allow
--- message severity and type bits to be combined with |.
-pub VkDebugUtilsMessageSeverityFlagBitsEXT    :: u32
-pub VkDebugUtilsMessageTypeFlagBitsEXT        :: u32
-pub VkDebugUtilsMessageSeverityFlagsEXT       :: VkFlags
-pub VkDebugUtilsMessageTypeFlagsEXT           :: VkFlags
-pub VkDebugUtilsMessengerCreateFlagsEXT       :: VkFlags
-pub VkDebugUtilsMessengerCallbackDataFlagsEXT :: VkFlags
-
-pub VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT : VkDebugUtilsMessageSeverityFlagBitsEXT :
-                                                                                               0x00000001
-pub VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT    : VkDebugUtilsMessageSeverityFlagBitsEXT :
-                                                                                               0x00000010
-pub VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT : VkDebugUtilsMessageSeverityFlagBitsEXT :
-                                                                                               0x00000100
-pub VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT   : VkDebugUtilsMessageSeverityFlagBitsEXT :
-                                                                                               0x00001000
-
-pub VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT     : VkDebugUtilsMessageTypeFlagBitsEXT :
-                                                                                           0x00000001
-pub VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT  : VkDebugUtilsMessageTypeFlagBitsEXT :
-                                                                                           0x00000002
-pub VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT : VkDebugUtilsMessageTypeFlagBitsEXT :
-                                                                                           0x00000004
-
--- Requires VK_EXT_device_address_binding_report to be enabled.
-pub VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT : VkDebugUtilsMessageTypeFlagBitsEXT : 0x00000008
-
-pub VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT        : vkStructureType :
-                                                                                  1000128000
-pub VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT                   : vkStructureType :
-                                                                                  1000128002
-pub VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT : vkStructureType :
-                                                                                  1000128003
-pub VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT   : vkStructureType :
-                                                                                  1000128004
-
-pub VkDebugUtilsLabelEXT :: plex #c {
-    sType      vkStructureType
-    pNext      ^void
-    pLabelName cstr
-    color      [4]f32
-}
-
-pub VkDebugUtilsObjectNameInfoEXT :: plex #c {
-    sType        vkStructureType
-    pNext        ^void
-    objectType   VkObjectType
-    objectHandle u64
-    pObjectName  cstr
-}
-
-pub VkDebugUtilsMessengerCallbackDataEXT :: plex #c {
-    sType            vkStructureType
-    pNext            ^void
-    flags            VkDebugUtilsMessengerCallbackDataFlagsEXT
-    pMessageIdName   cstr
-    messageIdNumber  i32
-    pMessage         cstr
-    queueLabelCount  u32
-    pQueueLabels     ^VkDebugUtilsLabelEXT
-    cmdBufLabelCount u32
-    pCmdBufLabels    ^VkDebugUtilsLabelEXT
-    objectCount      u32
-    pObjects         ^VkDebugUtilsObjectNameInfoEXT
-}
-
--- Application callbacks should return VK_FALSE.
-pub PFN_vkDebugUtilsMessengerCallbackEXT :: fn (messageSeverity : VkDebugUtilsMessageSeverityFlagBitsEXT,
-                                                messageTypes    : VkDebugUtilsMessageTypeFlagsEXT,
-                                                pCallbackData   : ^VkDebugUtilsMessengerCallbackDataEXT,
-                                                pUserData       : ^void) -> VkBool32
-
--- Can be chained through VkInstanceCreateInfo.pNext to receive messages during
--- instance creation and destruction. flags is reserved and must be zero.
-pub VkDebugUtilsMessengerCreateInfoEXT :: plex #c {
-    sType           vkStructureType
-    pNext           ^void
-    flags           VkDebugUtilsMessengerCreateFlagsEXT
-    messageSeverity VkDebugUtilsMessageSeverityFlagsEXT
-    messageType     VkDebugUtilsMessageTypeFlagsEXT
-    pfnUserCallback PFN_vkDebugUtilsMessengerCallbackEXT
-    pUserData       ^void
-}
-
---
--- Physical-device properties (Vulkan-Headers v1.4.357).
-pub VK_MAX_PHYSICAL_DEVICE_NAME_SIZE :: 256
-pub VK_UUID_SIZE                     :: 16
-
-pub VK_PHYSICAL_DEVICE_TYPE_OTHER          : VkPhysicalDeviceType : 0
-pub VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU : VkPhysicalDeviceType : 1
-pub VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   : VkPhysicalDeviceType : 2
-pub VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU    : VkPhysicalDeviceType : 3
-pub VK_PHYSICAL_DEVICE_TYPE_CPU            : VkPhysicalDeviceType : 4
-pub VK_PHYSICAL_DEVICE_TYPE_MAX_ENUM       : VkPhysicalDeviceType : 0x7FFFFFFF
-
-pub VK_SAMPLE_COUNT_1_BIT              : VkSampleCountFlagBits : 0x00000001
-pub VK_SAMPLE_COUNT_2_BIT              : VkSampleCountFlagBits : 0x00000002
-pub VK_SAMPLE_COUNT_4_BIT              : VkSampleCountFlagBits : 0x00000004
-pub VK_SAMPLE_COUNT_8_BIT              : VkSampleCountFlagBits : 0x00000008
-pub VK_SAMPLE_COUNT_16_BIT             : VkSampleCountFlagBits : 0x00000010
-pub VK_SAMPLE_COUNT_32_BIT             : VkSampleCountFlagBits : 0x00000020
-pub VK_SAMPLE_COUNT_64_BIT             : VkSampleCountFlagBits : 0x00000040
-pub VK_SAMPLE_COUNT_FLAG_BITS_MAX_ENUM : VkSampleCountFlagBits : 0x7FFFFFFF
-
-pub VkPhysicalDeviceLimits :: plex #c {
-    maxImageDimension1D                             u32
-    maxImageDimension2D                             u32
-    maxImageDimension3D                             u32
-    maxImageDimensionCube                           u32
-    maxImageArrayLayers                             u32
-    maxTexelBufferElements                          u32
-    maxUniformBufferRange                           u32
-    maxStorageBufferRange                           u32
-    maxPushConstantsSize                            u32
-    maxMemoryAllocationCount                        u32
-    maxSamplerAllocationCount                       u32
-    bufferImageGranularity                          VkDeviceSize
-    sparseAddressSpaceSize                          VkDeviceSize
-    maxBoundDescriptorSets                          u32
-    maxPerStageDescriptorSamplers                   u32
-    maxPerStageDescriptorUniformBuffers             u32
-    maxPerStageDescriptorStorageBuffers             u32
-    maxPerStageDescriptorSampledImages              u32
-    maxPerStageDescriptorStorageImages              u32
-    maxPerStageDescriptorInputAttachments           u32
-    maxPerStageResources                            u32
-    maxDescriptorSetSamplers                        u32
-    maxDescriptorSetUniformBuffers                  u32
-    maxDescriptorSetUniformBuffersDynamic           u32
-    maxDescriptorSetStorageBuffers                  u32
-    maxDescriptorSetStorageBuffersDynamic           u32
-    maxDescriptorSetSampledImages                   u32
-    maxDescriptorSetStorageImages                   u32
-    maxDescriptorSetInputAttachments                u32
-    maxVertexInputAttributes                        u32
-    maxVertexInputBindings                          u32
-    maxVertexInputAttributeOffset                   u32
-    maxVertexInputBindingStride                     u32
-    maxVertexOutputComponents                       u32
-    maxTessellationGenerationLevel                  u32
-    maxTessellationPatchSize                        u32
-    maxTessellationControlPerVertexInputComponents  u32
-    maxTessellationControlPerVertexOutputComponents u32
-    maxTessellationControlPerPatchOutputComponents  u32
-    maxTessellationControlTotalOutputComponents     u32
-    maxTessellationEvaluationInputComponents        u32
-    maxTessellationEvaluationOutputComponents       u32
-    maxGeometryShaderInvocations                    u32
-    maxGeometryInputComponents                      u32
-    maxGeometryOutputComponents                     u32
-    maxGeometryOutputVertices                       u32
-    maxGeometryTotalOutputComponents                u32
-    maxFragmentInputComponents                      u32
-    maxFragmentOutputAttachments                    u32
-    maxFragmentDualSrcAttachments                   u32
-    maxFragmentCombinedOutputResources              u32
-    maxComputeSharedMemorySize                      u32
-    maxComputeWorkGroupCount                        [3]u32
-    maxComputeWorkGroupInvocations                  u32
-    maxComputeWorkGroupSize                         [3]u32
-    subPixelPrecisionBits                           u32
-    subTexelPrecisionBits                           u32
-    mipmapPrecisionBits                             u32
-    maxDrawIndexedIndexValue                        u32
-    maxDrawIndirectCount                            u32
-    maxSamplerLodBias                               f32
-    maxSamplerAnisotropy                            f32
-    maxViewports                                    u32
-    maxViewportDimensions                           [2]u32
-    viewportBoundsRange                             [2]f32
-    viewportSubPixelBits                            u32
-    minMemoryMapAlignment                           usize
-    minTexelBufferOffsetAlignment                   VkDeviceSize
-    minUniformBufferOffsetAlignment                 VkDeviceSize
-    minStorageBufferOffsetAlignment                 VkDeviceSize
-    minTexelOffset                                  i32
-    maxTexelOffset                                  u32
-    minTexelGatherOffset                            i32
-    maxTexelGatherOffset                            u32
-    minInterpolationOffset                          f32
-    maxInterpolationOffset                          f32
-    subPixelInterpolationOffsetBits                 u32
-    maxFramebufferWidth                             u32
-    maxFramebufferHeight                            u32
-    maxFramebufferLayers                            u32
-    framebufferColorSampleCounts                    VkSampleCountFlags
-    framebufferDepthSampleCounts                    VkSampleCountFlags
-    framebufferStencilSampleCounts                  VkSampleCountFlags
-    framebufferNoAttachmentsSampleCounts            VkSampleCountFlags
-    maxColorAttachments                             u32
-    sampledImageColorSampleCounts                   VkSampleCountFlags
-    sampledImageIntegerSampleCounts                 VkSampleCountFlags
-    sampledImageDepthSampleCounts                   VkSampleCountFlags
-    sampledImageStencilSampleCounts                 VkSampleCountFlags
-    storageImageSampleCounts                        VkSampleCountFlags
-    maxSampleMaskWords                              u32
-    timestampComputeAndGraphics                     VkBool32
-    timestampPeriod                                 f32
-    maxClipDistances                                u32
-    maxCullDistances                                u32
-    maxCombinedClipAndCullDistances                 u32
-    discreteQueuePriorities                         u32
-    pointSizeRange                                  [2]f32
-    lineWidthRange                                  [2]f32
-    pointSizeGranularity                            f32
-    lineWidthGranularity                            f32
-    strictLines                                     VkBool32
-    standardSampleLocations                         VkBool32
-    optimalBufferCopyOffsetAlignment                VkDeviceSize
-    optimalBufferCopyRowPitchAlignment              VkDeviceSize
-    nonCoherentAtomSize                             VkDeviceSize
-}
-
-pub VkPhysicalDeviceSparseProperties :: plex #c {
-    residencyStandard2DBlockShape            VkBool32
-    residencyStandard2DMultisampleBlockShape VkBool32
-    residencyStandard3DBlockShape            VkBool32
-    residencyAlignedMipSize                  VkBool32
-    residencyNonResidentStrict               VkBool32
-}
-
-pub VkPhysicalDeviceProperties :: plex #c {
-    apiVersion        u32
-    driverVersion     u32
-    vendorID          u32
-    deviceID          u32
-    deviceType        VkPhysicalDeviceType
-    deviceName        [VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]i8
-    pipelineCacheUUID [VK_UUID_SIZE]u8
-    limits            VkPhysicalDeviceLimits
-    sparseProperties  VkPhysicalDeviceSparseProperties
-}
-
--- Queue capabilities (Vulkan-Headers v1.4.357).
-pub VK_QUEUE_GRAPHICS_BIT         : VkQueueFlagBits : 0x00000001
-pub VK_QUEUE_COMPUTE_BIT          : VkQueueFlagBits : 0x00000002
-pub VK_QUEUE_TRANSFER_BIT         : VkQueueFlagBits : 0x00000004
-pub VK_QUEUE_SPARSE_BINDING_BIT   : VkQueueFlagBits : 0x00000008
-pub VK_QUEUE_PROTECTED_BIT        : VkQueueFlagBits : 0x00000010
-pub VK_QUEUE_VIDEO_DECODE_BIT_KHR : VkQueueFlagBits : 0x00000020
-pub VK_QUEUE_VIDEO_ENCODE_BIT_KHR : VkQueueFlagBits : 0x00000040
-pub VK_QUEUE_OPTICAL_FLOW_BIT_NV  : VkQueueFlagBits : 0x00000100
-pub VK_QUEUE_DATA_GRAPH_BIT_ARM   : VkQueueFlagBits : 0x00000400
-
-pub VkExtent3D :: plex #c {
-    width  u32
-    height u32
-    depth  u32
-}
-
-pub VkQueueFamilyProperties :: plex #c {
-    queueFlags                  VkQueueFlags
-    queueCount                  u32
-    timestampValidBits          u32
-    minImageTransferGranularity VkExtent3D
-}
-
-pub VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2 : vkStructureType : 1000059005
-
--- Vulkan 1.1: initialize sType and pNext before querying.
-pub VkQueueFamilyProperties2 :: plex #c {
-    sType                 vkStructureType
-    pNext                 ^void
-    queueFamilyProperties VkQueueFamilyProperties
-}
+-- Queue capability bits from extensions that std.vulkan does not bind (video
+-- and vendor extensions), so that Display can still name them.
+QUEUE_VIDEO_DECODE_BIT : VkQueueFlagBits : 0x00000020  -- VK_QUEUE_VIDEO_DECODE_BIT_KHR.
+QUEUE_VIDEO_ENCODE_BIT : VkQueueFlagBits : 0x00000040  -- VK_QUEUE_VIDEO_ENCODE_BIT_KHR.
+QUEUE_OPTICAL_FLOW_BIT : VkQueueFlagBits : 0x00000100  -- VK_QUEUE_OPTICAL_FLOW_BIT_NV.
+QUEUE_DATA_GRAPH_BIT   : VkQueueFlagBits : 0x00000400  -- VK_QUEUE_DATA_GRAPH_BIT_ARM.
 
 pub impl Display for VkQueueFamilyProperties2 {
 
@@ -541,10 +249,10 @@ pub impl Display for VkQueueFamilyProperties {
             VK_QUEUE_TRANSFER_BIT,
             VK_QUEUE_SPARSE_BINDING_BIT,
             VK_QUEUE_PROTECTED_BIT,
-            VK_QUEUE_VIDEO_DECODE_BIT_KHR,
-            VK_QUEUE_VIDEO_ENCODE_BIT_KHR,
-            VK_QUEUE_OPTICAL_FLOW_BIT_NV,
-            VK_QUEUE_DATA_GRAPH_BIT_ARM,
+            QUEUE_VIDEO_DECODE_BIT,
+            QUEUE_VIDEO_ENCODE_BIT,
+            QUEUE_OPTICAL_FLOW_BIT,
+            QUEUE_DATA_GRAPH_BIT,
         ]
         names := [
             "graphics",
@@ -593,58 +301,6 @@ pub impl Display for VkPhysicalDevice {
 
 }
 
--- FFI API to Vulkan
---
--- The Windows loader uses vulkan-1.dll; Linux uses libvulkan.so.
-on "windows" {
-
-    VULKAN_LIBRARY :: "vulkan-1"
-
-}
-
-on "linux" {
-
-    VULKAN_LIBRARY :: "vulkan"
-
-}
-
-ffi VULKAN_LIBRARY {
-    pub vkCreateInstance           (pCreateInfo : ^VkInstanceCreateInfo,
-                                    pAllocator  : ^void,
-                                    pInstance   : ^VkInstance) -> VkResult
-    pub vkDestroyInstance          (instance: VkInstance, pAllocator: ^void)
-    pub vkEnumeratePhysicalDevices (instance             : VkInstance,
-                                    pPhysicalDeviceCount : ^u32,
-                                    pPhysicalDevices     : ^VkPhysicalDevice) -> VkResult
-
-    -- Only logical devices created by vkCreateDevice are destroyed here.
-    -- Physical devices remain owned by their instance.
-    pub vkDestroyDevice               (device: VkDevice, pAllocator: ^void)
-    pub vkGetPhysicalDeviceProperties (physicalDevice : VkPhysicalDevice,
-                                       pProperties    : ^VkPhysicalDeviceProperties)
-
-    -- Pass nil for pQueueFamilyProperties to query the count first.
-    pub vkGetPhysicalDeviceQueueFamilyProperties (physicalDevice            : VkPhysicalDevice,
-                                                  pQueueFamilyPropertyCount : ^u32,
-                                                  pQueueFamilyProperties    : ^VkQueueFamilyProperties)
-
-    -- Vulkan 1.1. Pass nil to query the count; otherwise initialize each
-    -- entry's sType to VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2 and pNext.
-    pub vkGetPhysicalDeviceQueueFamilyProperties2 (physicalDevice            : VkPhysicalDevice,
-                                                   pQueueFamilyPropertyCount : ^u32,
-                                                   pQueueFamilyProperties    : ^VkQueueFamilyProperties2)
-
-    -- Query presentation support for a queue family and surface.
-    -- Read pSupported only after VK_SUCCESS.
-    pub vkGetPhysicalDeviceSurfaceSupportKHR (physicalDevice   : VkPhysicalDevice,
-                                              queueFamilyIndex : u32,
-                                              surface          : VkSurfaceKHR,
-                                              pSupported       : ^VkBool32) -> VkResult
-    pub vkDestroySurfaceKHR                  (instance   : VkInstance,
-                                              surface    : VkSurfaceKHR,
-                                              pAllocator : ^void)
-}
-
 -- Creates a surface for an applied Frame, using Vulkan's default allocator.
 -- Enable the extensions from vk_get_extensions() when creating the instance.
 -- pSurface must point to unused handle storage; it is cleared on failure.
@@ -681,56 +337,4 @@ pub vk_create_surface :: fn (instance : VkInstance,
 
     on result != VK_SUCCESS => pSurface^ = nil
     return result
-}
-
-on "linux" {
-
-    use os.linux
-
-    pub VkXlibSurfaceCreateFlagsKHR :: VkFlags
-
-    pub VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR : vkStructureType :
-                                                                           1000004000
-
-    pub VkXlibSurfaceCreateInfoKHR :: plex #c {
-        sType  vkStructureType
-        pNext  ^void
-        flags  VkXlibSurfaceCreateFlagsKHR
-        dpy    XDisplay
-        window XWindow
-    }
-
-    ffi VULKAN_LIBRARY {
-        pub vkCreateXlibSurfaceKHR (instance    : VkInstance,
-                                    pCreateInfo : ^VkXlibSurfaceCreateInfoKHR,
-                                    pAllocator  : ^void,
-                                    pSurface    : ^VkSurfaceKHR) -> VkResult
-    }
-
-}
-
-on "windows" {
-
-    use os.windows
-
-    pub VkWin32SurfaceCreateFlagsKHR :: VkFlags
-
-    pub VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR : vkStructureType :
-                                                                            1000009000
-
-    pub VkWin32SurfaceCreateInfoKHR :: plex #c {
-        sType     vkStructureType
-        pNext     ^void
-        flags     VkWin32SurfaceCreateFlagsKHR
-        hinstance HINSTANCE
-        hwnd      HWND
-    }
-
-    ffi VULKAN_LIBRARY {
-        pub vkCreateWin32SurfaceKHR (instance    : VkInstance,
-                                     pCreateInfo : ^VkWin32SurfaceCreateInfoKHR,
-                                     pAllocator  : ^void,
-                                     pSurface    : ^VkSurfaceKHR) -> VkResult
-    }
-
 }

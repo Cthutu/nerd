@@ -208,7 +208,10 @@ An invalid example name reports `Source file not found` with its expected `.n`
 path. Use `just list-examples` to see the available names.
 
 The default VS Code build task (F7) runs `just run-example vktriangle` on both
-Linux and Windows. `std.vulkan` selects its FFI library with ordinary platform
+Linux and Windows. `just run-example vkcompute` is a headless check that needs
+only a Vulkan driver (Mesa's lavapipe works) and no window. `std.vulkan` binds
+core Vulkan 1.0 to 1.4 and the KHR and EXT extensions; see
+[the standard library notes](docs/stdlib.md#stdvulkan). `std.vulkan` selects its FFI library with ordinary platform
 conditionals and a compile-time string constant: `vulkan` on Linux and
 `vulkan-1` on Windows. The function declarations are shared; no platform-specific
 launcher or new FFI syntax is required.
