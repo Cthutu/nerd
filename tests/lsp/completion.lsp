@@ -8338,14 +8338,14 @@ main :: fn () {
           "relatedInformation": [
             {
               "location": {
-                "uri": "__REPO_URI__/mods/std/vulkan/mod.n",
+                "uri": "__REPO_URI__/mods/std/vulkan/api.n",
                 "range": {
                   "start": {
-                    "line": 237,
+                    "line": 1702,
                     "character": 4
                   },
                   "end": {
-                    "line": 237,
+                    "line": 1702,
                     "character": 24
                   }
                 }
@@ -8417,14 +8417,14 @@ main :: fn () {
           "relatedInformation": [
             {
               "location": {
-                "uri": "__REPO_URI__/mods/std/vulkan/mod.n",
+                "uri": "__REPO_URI__/mods/std/vulkan/api.n",
                 "range": {
                   "start": {
-                    "line": 217,
+                    "line": 534,
                     "character": 4
                   },
                   "end": {
-                    "line": 217,
+                    "line": 534,
                     "character": 21
                   }
                 }

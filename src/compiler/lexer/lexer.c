@@ -782,7 +782,18 @@ internal bool lexer_lex_interpolated_text(NerdSource source,
         arena_init(&lexer->string_arena);
     }
 
-    usize capacity = source_code.count - chunk_start;
+    // Size the scratch buffer to this text chunk only: it ends at the closing
+    // quote or the next '{'. Each escape decodes to one byte, so the source
+    // span is an upper bound.
+    usize chunk_end = chunk_start;
+    while (chunk_end < source_code.count) {
+        u8 c = source_code.data[chunk_end];
+        if (c == '"' || c == '{') {
+            break;
+        }
+        chunk_end += (c == '\\' && chunk_end + 1 < source_code.count) ? 2 : 1;
+    }
+    usize capacity = chunk_end - chunk_start;
     u8*   buffer   = (u8*)arena_alloc(&lexer->string_arena, capacity);
     usize length   = 0;
 

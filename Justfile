@@ -50,6 +50,14 @@ test-release *args:
 test-stdlib *args:
     python3 tests/run.py --suite stdlib "$@"
 
+# Regenerate std.vulkan's api.n from the pinned Khronos registry and spec.
+gen-vulkan *args: (build "nerd" "--skip-mod-sync")
+    python3 build/gen_vulkan.py {{args}}
+
+# Compare std.vulkan structure sizes and field offsets with the C headers.
+test-vulkan-layout *args: (build "nerd" "--skip-mod-sync")
+    python3 build/test_vulkan_layout.py --compiler _bin/nerd-debug{{exe_suffix}} {{args}}
+
 # Optional example integration checks; independent of compiler regression gates.
 test-network *args: (build "nerd" "--skip-mod-sync")
     python3 build/test_network.py --compiler _bin/nerd-debug{{exe_suffix}} {{args}}

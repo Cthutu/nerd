@@ -1,0 +1,312 @@
+-- Headless Vulkan walkthrough: create an instance and logical device, ask the
+-- GPU to fill a buffer, and read the result back on the CPU. No window is
+-- needed, so this runs on any Vulkan driver, including software ones such as
+-- Mesa's lavapipe.
+--
+-- It also shows how to reach an extension command that the Vulkan loader does
+-- not export: vkCreateDebugUtilsMessengerEXT is fetched with
+-- vkGetInstanceProcAddr and cast to its generated PFN_ type.
+
+use std.vulkan
+
+-- Number of 32-bit values in the test buffer and the value the GPU writes.
+VALUE_COUNT       :: 1024
+FILL_VALUE  : u32 : 0xC0FFEE42
+
+-- Every Vulkan object owned by this example. Handles start as nil and are
+-- filled in as each setup step succeeds; cleanup skips handles still nil.
+Gpu :: plex {
+    instance        VkInstance                -- Connection to the Vulkan
+                                              --     loader.
+    messenger       VkDebugUtilsMessengerEXT  -- Validation message receiver.
+    physical_device VkPhysicalDevice          -- Chosen GPU, owned by the
+                                              --     instance.
+    queue_family    u32                       -- Family index that accepts
+                                              --     transfers.
+    device          VkDevice                  -- Logical device for the chosen
+                                              --     GPU.
+    queue           VkQueue                   -- Queue from queue_family, owned
+                                              --     by device.
+    buffer          VkBuffer                  -- Buffer the GPU fills.
+    memory          VkDeviceMemory            -- Host-visible memory behind
+                                              --     buffer.
+    command_pool    VkCommandPool             -- Pool for the single command
+                                              --     buffer.
+    fence           VkFence                   -- Signalled when the submission
+                                              --     finishes.
+}
+
+main :: fn () -> i32 {
+    gpu : Gpu = { ... }
+    defer gpu_done(^gpu)
+
+    on gpu_init(^gpu) == nil       => return 1
+    on fill_and_check(^gpu) == nil => return 1
+    prn("GPU filled the buffer and the CPU read it back correctly")
+    return 0
+}
+
+-- Report a failed Vulkan call and return nil so that callers can use ?.
+fail :: fn (what: string, result: VkResult) -> ?void {
+    prn($"{what} failed: {vk_result_to_string(result)} ({result})")
+    return nil
+}
+
+-- Vulkan calls this with borrowed diagnostic data; print warnings and errors
+-- and return VK_FALSE so the triggering call continues.
+debug_callback :: fn (severity      : VkDebugUtilsMessageSeverityFlagBitsEXT,
+                      _types        : VkDebugUtilsMessageTypeFlagsEXT,
+                      callback_data : ^VkDebugUtilsMessengerCallbackDataEXT,
+                      _user_data    : ^void) -> VkBool32 {
+    on severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT => {
+        prn($"Vulkan: {callback_data.pMessage}")
+    }
+    return VK_FALSE
+}
+
+-- Create every object needed for the fill, in dependency order.
+gpu_init :: fn (gpu: ^Gpu) -> ?void {
+    version : u32
+    _             := vkEnumerateInstanceVersion(^version)
+
+    prn($"Vulkan loader version {vk_api_version_major(version)}.{vk_api_version_minor(version)}.{vk_api_version_patch(version)}")
+
+    create_instance(gpu)?
+    create_messenger(gpu)
+    choose_device(gpu)?
+    create_device(gpu)?
+    create_buffer(gpu)?
+
+    result := vkCreateCommandPool(gpu.device, ^{
+        sType            : VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+        queueFamilyIndex : gpu.queue_family
+        ...
+    }, nil, ^gpu.command_pool)
+    on result != VK_SUCCESS => return fail("vkCreateCommandPool", result)
+
+    result = vkCreateFence(gpu.device,
+                           ^{ sType: VK_STRUCTURE_TYPE_FENCE_CREATE_INFO ... },
+                           nil,
+                           ^gpu.fence)
+    on result != VK_SUCCESS => return fail("vkCreateFence", result)
+}
+
+-- Create an instance with the debug-utils extension, which the loader itself
+-- provides, so that the messenger below can be created.
+create_instance :: fn (gpu: ^Gpu) -> ?void {
+    extensions := [VK_EXT_DEBUG_UTILS_EXTENSION_NAME]
+    result := vkCreateInstance(^{
+        sType: VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        pApplicationInfo: ^VkApplicationInfo {
+            sType            : VK_STRUCTURE_TYPE_APPLICATION_INFO
+            pApplicationName : c"Vulkan Compute Example"
+            apiVersion       : VK_API_VERSION_1_1
+            ...
+        }
+        enabledExtensionCount   : extensions.count.as(u32)
+        ppEnabledExtensionNames : extensions.data
+        ...
+    }, nil, ^gpu.instance)
+    on result != VK_SUCCESS => return fail("vkCreateInstance", result)
+}
+
+-- Extension commands are not exported by the loader. Look the command up by
+-- name and cast it to the generated function-pointer type before calling it. A
+-- missing messenger only loses diagnostics, so failure is not fatal.
+create_messenger :: fn (gpu: ^Gpu) {
+    address := vkGetInstanceProcAddr(gpu.instance,
+                                     c"vkCreateDebugUtilsMessengerEXT")
+    on address == nil => return
+    create := address.as(PFN_vkCreateDebugUtilsMessengerEXT)
+    _ := create(gpu.instance, ^{
+        sType           : VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
+        messageSeverity : VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+        messageType     : VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+        pfnUserCallback : debug_callback
+        ...
+    }, nil, ^gpu.messenger)
+}
+
+-- Pick the first physical device with a queue family that accepts transfer
+-- work. Graphics and compute families implicitly support transfers.
+choose_device :: fn (gpu: ^Gpu) -> ?void {
+    count  : u32
+    result       := vkEnumeratePhysicalDevices(gpu.instance, ^count, nil)
+
+    on result != VK_SUCCESS => return fail("vkEnumeratePhysicalDevices", result)
+    on count == 0 => {
+        prn("No Vulkan physical devices found")
+        return nil
+    }
+    devices : [count]VkPhysicalDevice
+    result = vkEnumeratePhysicalDevices(gpu.instance, ^count, devices.data)
+    on result != VK_SUCCESS &&
+        result != VK_INCOMPLETE => return fail("vkEnumeratePhysicalDevices", result)
+
+    wanted := VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT
+    for device in devices {
+        family_count : u32
+        vkGetPhysicalDeviceQueueFamilyProperties(device^, ^family_count, nil)
+        families : [family_count]VkQueueFamilyProperties
+        vkGetPhysicalDeviceQueueFamilyProperties(device^,
+                                                 ^family_count,
+                                                 families.data)
+        for i, family in families {
+            on (family.queueFlags & wanted) != 0 => {
+                gpu.physical_device = device^
+                gpu.queue_family = i.as(u32)
+                prn($"Using {device^}, queue family {i}: {family^}")
+                return
+            }
+        }
+    }
+    prn("No Vulkan queue family accepts transfer work")
+    return nil
+}
+
+-- Create a logical device with one queue from the chosen family.
+create_device :: fn (gpu: ^Gpu) -> ?void {
+    priority : f32 = 1.0
+    result := vkCreateDevice(gpu.physical_device, ^{
+        sType                : VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
+        queueCreateInfoCount : 1
+        pQueueCreateInfos: ^VkDeviceQueueCreateInfo {
+            sType            : VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
+            queueFamilyIndex : gpu.queue_family
+            queueCount       : 1
+            pQueuePriorities : ^priority
+            ...
+        }
+        ...
+    }, nil, ^gpu.device)
+    on result != VK_SUCCESS => return fail("vkCreateDevice", result)
+    vkGetDeviceQueue(gpu.device, gpu.queue_family, 0, ^gpu.queue)
+}
+
+-- Create the buffer and back it with memory that the CPU can map and that stays
+-- coherent, so no explicit flush or invalidate is needed.
+create_buffer :: fn (gpu: ^Gpu) -> ?void {
+    size : VkDeviceSize = (VALUE_COUNT * u32.size).as(VkDeviceSize)
+    result := vkCreateBuffer(gpu.device, ^{
+        sType: VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+        size
+        usage       : VK_BUFFER_USAGE_TRANSFER_DST_BIT
+        sharingMode : VK_SHARING_MODE_EXCLUSIVE
+        ...
+    }, nil, ^gpu.buffer)
+    on result != VK_SUCCESS => return fail("vkCreateBuffer", result)
+
+    requirements : VkMemoryRequirements
+    vkGetBufferMemoryRequirements(gpu.device, gpu.buffer, ^requirements)
+    properties : VkPhysicalDeviceMemoryProperties
+    vkGetPhysicalDeviceMemoryProperties(gpu.physical_device, ^properties)
+
+    wanted            := VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    type_index : ?u32 = nil
+
+    for i in [0 .. properties.memoryTypeCount] {
+        allowed := (requirements.memoryTypeBits & (1 << i)) != 0
+        flags   := properties.memoryTypes[i].propertyFlags
+
+        on allowed &&
+            (flags & wanted) == wanted => {
+            type_index = i.as(u32)
+            break
+        }
+    }
+    on type_index == nil => {
+        prn("No host-visible, coherent memory type for the buffer")
+        return nil
+    }
+
+    result = vkAllocateMemory(gpu.device, ^{
+        sType           : VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+        allocationSize  : requirements.size
+        memoryTypeIndex : type_index?
+        ...
+    }, nil, ^gpu.memory)
+    on result != VK_SUCCESS => return fail("vkAllocateMemory", result)
+
+    result = vkBindBufferMemory(gpu.device, gpu.buffer, gpu.memory, 0)
+    on result != VK_SUCCESS => return fail("vkBindBufferMemory", result)
+}
+
+-- Record vkCmdFillBuffer, submit it, wait for the fence and check every value.
+fill_and_check :: fn (gpu: ^Gpu) -> ?void {
+    command_buffer : VkCommandBuffer
+    result := vkAllocateCommandBuffers(gpu.device, ^{
+        sType              : VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        commandPool        : gpu.command_pool
+        level              : VK_COMMAND_BUFFER_LEVEL_PRIMARY
+        commandBufferCount : 1
+        ...
+    }, ^command_buffer)
+    on result != VK_SUCCESS => return fail("vkAllocateCommandBuffers", result)
+
+    result = vkBeginCommandBuffer(command_buffer, ^{
+        sType : VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+        flags : VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+        ...
+    })
+    on result != VK_SUCCESS => return fail("vkBeginCommandBuffer", result)
+    vkCmdFillBuffer(command_buffer, gpu.buffer, 0, VK_WHOLE_SIZE, FILL_VALUE)
+
+    -- Make the transfer write visible to host reads after the fence signals.
+    vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, ^VkMemoryBarrier {
+        sType         : VK_STRUCTURE_TYPE_MEMORY_BARRIER
+        srcAccessMask : VK_ACCESS_TRANSFER_WRITE_BIT
+        dstAccessMask : VK_ACCESS_HOST_READ_BIT
+        ...
+    }, 0, nil, 0, nil)
+    result = vkEndCommandBuffer(command_buffer)
+    on result != VK_SUCCESS => return fail("vkEndCommandBuffer", result)
+
+    result = vkQueueSubmit(gpu.queue, 1, ^{
+        sType              : VK_STRUCTURE_TYPE_SUBMIT_INFO
+        commandBufferCount : 1
+        pCommandBuffers    : ^command_buffer
+        ...
+    }, gpu.fence)
+    on result != VK_SUCCESS => return fail("vkQueueSubmit", result)
+
+    -- Wait up to one second for the GPU to finish.
+    result = vkWaitForFences(gpu.device, 1, ^gpu.fence, VK_TRUE, 1000000000)
+    on result != VK_SUCCESS => return fail("vkWaitForFences", result)
+
+    mapped : ^void
+    result = vkMapMemory(gpu.device, gpu.memory, 0, VK_WHOLE_SIZE, 0, ^mapped)
+    on result != VK_SUCCESS => return fail("vkMapMemory", result)
+    defer vkUnmapMemory(gpu.device, gpu.memory)
+
+    values : []u32 = mapped.as(^u32).as(VALUE_COUNT)
+    for i, value in values {
+        on value^ != FILL_VALUE => {
+            prn($"Value {i} is {value^}, expected {FILL_VALUE}")
+            return nil
+        }
+    }
+}
+
+-- Destroy everything that was created, children before parents. Waiting for the
+-- device first guarantees no submitted work still uses these objects.
+gpu_done :: fn (gpu: ^Gpu) {
+    on gpu.device != nil => {
+        _ := vkDeviceWaitIdle(gpu.device)
+        on gpu.fence != nil => vkDestroyFence(gpu.device, gpu.fence, nil)
+        on gpu.command_pool != nil => vkDestroyCommandPool(gpu.device, gpu.command_pool, nil)
+        on gpu.buffer != nil => vkDestroyBuffer(gpu.device, gpu.buffer, nil)
+        on gpu.memory != nil => vkFreeMemory(gpu.device, gpu.memory, nil)
+        vkDestroyDevice(gpu.device, nil)
+    }
+    on gpu.instance != nil => {
+        on gpu.messenger != nil => {
+            address := vkGetInstanceProcAddr(gpu.instance,
+                                             c"vkDestroyDebugUtilsMessengerEXT")
+            on address != nil => {
+                destroy := address.as(PFN_vkDestroyDebugUtilsMessengerEXT)
+                destroy(gpu.instance, gpu.messenger, nil)
+            }
+        }
+        vkDestroyInstance(gpu.instance, nil)
+    }
+}

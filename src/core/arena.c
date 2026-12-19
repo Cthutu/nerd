@@ -116,7 +116,7 @@ internal void _arena_ensure_room(Arena* arena, usize size)
     if (new_cursor > arena->reserved_size) {
         eprn("Arena overflow: requested %zu bytes, but only %zu bytes "
              "available.",
-             new_cursor,
+             size,
              arena->reserved_size - arena->cursor);
         exit(1);
     }
