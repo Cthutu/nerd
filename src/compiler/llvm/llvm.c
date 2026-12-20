@@ -17970,7 +17970,8 @@ internal LlvmValue llvm_emit_dynamic_array_reserve(LlvmFunctionContext* ctx,
     }
 
     const HirCallArg* arg = &ctx->hir->call_args[call->first_arg];
-    LlvmValue requested   = llvm_emit_expr(ctx, function, arg->expr_index);
+    LlvmValue         requested =
+        llvm_emit_required_expr(ctx, function, arg->expr_index);
     if (!requested.ok) {
         return (LlvmValue){0};
     }
@@ -18196,7 +18197,8 @@ internal LlvmValue llvm_emit_dynamic_array_pop(LlvmFunctionContext* ctx,
         return (LlvmValue){0};
     }
 
-    LlvmValue target = llvm_emit_expr(ctx, function, receiver_expr_index);
+    LlvmValue target =
+        llvm_emit_required_expr(ctx, function, receiver_expr_index);
     if (!target.ok) {
         return (LlvmValue){0};
     }
@@ -18255,9 +18257,10 @@ internal LlvmValue llvm_emit_dynamic_array_delete(LlvmFunctionContext* ctx,
         return (LlvmValue){0};
     }
 
-    LlvmValue target      = llvm_emit_expr(ctx, function, receiver_expr_index);
+    LlvmValue target =
+        llvm_emit_required_expr(ctx, function, receiver_expr_index);
     const HirCallArg* arg = &ctx->hir->call_args[call->first_arg];
-    LlvmValue         index = llvm_emit_expr(ctx, function, arg->expr_index);
+    LlvmValue index = llvm_emit_required_expr(ctx, function, arg->expr_index);
     if (!target.ok || !index.ok) {
         return (LlvmValue){0};
     }
@@ -18413,8 +18416,8 @@ internal LlvmValue llvm_emit_dynamic_array_append(LlvmFunctionContext* ctx,
         return (LlvmValue){0};
     }
 
-    const HirCallArg* arg    = &ctx->hir->call_args[call->first_arg];
-    LlvmValue         source = llvm_emit_expr(ctx, function, arg->expr_index);
+    const HirCallArg* arg = &ctx->hir->call_args[call->first_arg];
+    LlvmValue source = llvm_emit_required_expr(ctx, function, arg->expr_index);
     // append accepts a matching dynamic array through its slice view.
     if (source.ok &&
         llvm_type_kind(ctx->sema, source.type_index) == STK_DynamicArray) {
@@ -18640,7 +18643,8 @@ internal LlvmValue llvm_emit_dynamic_array_resize(LlvmFunctionContext* ctx,
     }
 
     const HirCallArg* arg = &ctx->hir->call_args[call->first_arg];
-    LlvmValue requested   = llvm_emit_expr(ctx, function, arg->expr_index);
+    LlvmValue         requested =
+        llvm_emit_required_expr(ctx, function, arg->expr_index);
     if (!requested.ok) {
         return (LlvmValue){0};
     }

@@ -441,6 +441,9 @@ main :: fn () -> i32 {
 }
 ¬
 44
+¬
+¬
+¬
 === case: 134-platform-on-use ===
 on "linux" {
     use test.platform_ffi

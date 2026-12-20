@@ -1,5 +1,15 @@
 # Compiler issues found during feature-test cleanup
 
+## Fixed: `on` values in dynamic-array method arguments
+
+`bytes.append(on wait { yes => a else => b })` as a statement produced invalid
+LLVM IR: the statement discards the method's own result, and that state reached
+the argument, so the branches stored no value. `append`, `reserve_to`,
+`reserve_extra`, `resize_to`, `resize_undefined_to`, `extend`,
+`extend_undefined`, `delete` and `swap_delete` now always evaluate their
+argument for its value, as `push` did. `dynamic-on-arguments.t` guards the
+behaviour.
+
 ## Fixed: platform block after a module-level constant
 
 A module-level constant directly followed by a platform block (`LIMIT :: 1`,
