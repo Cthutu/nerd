@@ -413,6 +413,34 @@ define internal i32 @fn.0() {
 
 @$main = hidden alias i32 (), ptr @fn.0
 
+=== case: platform-on-after-constants ===
+LIMIT :: 1
+OFFSET :: -2
+
+on "linux" {
+
+    HOST :: 40
+
+}
+
+on "windows" {
+
+    HOST :: 40
+
+}
+
+NAME :: "ab"
+on !"macos" {
+
+    EXTRA :: 3
+
+}
+
+main :: fn () -> i32 {
+    return LIMIT + OFFSET + HOST + EXTRA + NAME.count.as(i32)
+}
+¬
+44
 === case: 134-platform-on-use ===
 on "linux" {
     use test.platform_ffi

@@ -577,6 +577,21 @@ internal bool ast_next_tokens_start_binding(const AstParseState* state)
 }
 
 //------------------------------------------------------------------------------
+// Return whether a platform block (`on "linux" {`) starts on the next line. It
+// begins a new item, so it ends the module-level constant before it.
+
+internal bool ast_next_tokens_start_platform_block(const AstParseState* state)
+{
+    if (ast_expr_cursor_kind(state) != TK_on ||
+        !ast_token_has_newline_before(state, (u32)state->token_index)) {
+        return false;
+    }
+    u32 name = ast_peek_kind_at(state, 0) == TK_Bang ? 1 : 0;
+    return ast_peek_kind_at(state, name) == TK_String &&
+           ast_peek_kind_at(state, name + 1) == TK_LBrace;
+}
+
+//------------------------------------------------------------------------------
 // Return whether one AST node already represents a string-literal chain.
 
 internal bool ast_node_is_stringish(const AstParseState* state, u32 node_index)
@@ -3304,7 +3319,8 @@ bool ast_parse_expr_bp(AstParseState* state, u8 min_bp, u32* out_node)
         }
         if (!caret_is_postfix &&
             !ast_infix_binding_power(next.kind, &left_bp, &right_bp)) {
-            if (ast_next_tokens_start_binding(state)) {
+            if (ast_next_tokens_start_binding(state) ||
+                ast_next_tokens_start_platform_block(state)) {
                 break;
             }
             if (next.kind == TK_StringContinuationStart &&

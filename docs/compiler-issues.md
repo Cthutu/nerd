@@ -1,5 +1,13 @@
 # Compiler issues found during feature-test cleanup
 
+## Fixed: platform block after a module-level constant
+
+A module-level constant directly followed by a platform block (`LIMIT :: 1`,
+then `on "linux" { ... }`) was rejected with "Missing operator before Keyword
+`on`". The constant's value now ends where a platform block starts on the next
+line, as it already did before another declaration. `modules.t`
+(`platform-on-after-constants`) guards the behaviour.
+
 ## Fixed: statements after an unconditional loop that returns
 
 An unconditional `for { ... }` whose body contained a `return` ended semantic
