@@ -357,6 +357,10 @@ state, and platform context creation. `Frame.context() ->
 FrameContext\FrameError` is the public way to resolve platform handles;
 detached, closed, and invalid frames report explicit `FrameError` values.
 
+`KeyPress` and `KeyRelease` report physical key transitions on Windows and X11.
+Holding a text-producing key repeats `Character` events. Space key presses and
+releases report `FrameScanCode.Space`.
+
 `Frame.resizable = no` asks the window manager to prevent user resizing.
 Fullscreen temporarily overrides the fixed windowed size; leaving fullscreen
 restores the saved windowed dimensions and their resize constraints. On Linux,

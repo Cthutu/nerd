@@ -1,6 +1,8 @@
-/* A deterministic Xlib peer for the public frame lifecycle regression. */
+/* A deterministic Xlib peer for frame lifecycle and keyboard regressions. */
+#include <X11/XKBlib.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/keysym.h>
 #include <assert.h>
 
 static unsigned   width, height;
@@ -115,3 +117,86 @@ Bool XTranslateCoordinates(Display* d,
 int XDestroyWindow(Display* d, Window w) { return 0; }
 int XFlush(Display* d) { return 0; }
 int XSync(Display* d, Bool discard) { return 0; }
+
+static Bool   detectable_repeat;
+static XEvent queue[16];
+static int    queue_count, queue_read;
+
+void mock_set_detectable_repeat(Bool enabled) { detectable_repeat = enabled; }
+
+Bool XkbSetDetectableAutoRepeat(Display* d, Bool enabled, Bool* supported)
+{
+    assert(enabled);
+    *supported = detectable_repeat;
+    return detectable_repeat;
+}
+
+static void queue_key(int type, Time time)
+{
+    queue[queue_count++] = (XEvent){
+        .xkey = {.type    = type,
+                 .display = (Display*)&width,
+                 .window  = 2,
+                 .keycode = 38,
+                 .time    = time},
+    };
+}
+
+void mock_queue_keyboard(void)
+{
+    assert(queue_read == queue_count);
+    queue_read = queue_count = 0;
+    queue_key(KeyPress, 100);
+    if (!detectable_repeat) {
+        queue_key(KeyRelease, 500);
+    }
+    queue_key(KeyPress, 500);
+    queue_key(KeyRelease, 600);
+    queue_key(KeyPress, 620);
+    queue_key(KeyRelease, 650);
+
+    // Focus returns while A is already held. Repeats still type characters.
+    queue[queue_count++] = (XEvent){
+        .xkeymap = {.type       = KeymapNotify,
+                    .key_vector = {[38 / 8] = 1 << (38 % 8)}},
+    };
+    if (!detectable_repeat) {
+        queue_key(KeyRelease, 1100);
+    }
+    queue_key(KeyPress, 1100);
+    queue_key(KeyRelease, 1200);
+}
+
+int XPending(Display* d) { return queue_count - queue_read; }
+
+int XNextEvent(Display* d, XEvent* event)
+{
+    assert(queue_read < queue_count);
+    *event = queue[queue_read++];
+    return 0;
+}
+
+int XPeekEvent(Display* d, XEvent* event)
+{
+    assert(queue_read < queue_count);
+    *event = queue[queue_read];
+    return 0;
+}
+
+KeySym XLookupKeysym(XKeyEvent* event, int index)
+{
+    assert(event->keycode == 38);
+    return XK_a;
+}
+
+int XLookupString(XKeyEvent*      event,
+                  char*           buffer,
+                  int             length,
+                  KeySym*         symbol,
+                  XComposeStatus* status)
+{
+    assert(event->keycode == 38 && length > 0);
+    buffer[0] = 'a';
+    *symbol   = XK_a;
+    return 1;
+}

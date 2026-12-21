@@ -40,7 +40,7 @@ def main() -> None:
         env['LD_PRELOAD'] = str(peer)
         env['LD_LIBRARY_PATH'] = str(directory)
         subprocess.run([str(executable)], env=env, check=True, timeout=15)
-    print('Frame X11 fullscreen regression passed')
+    print('Frame X11 fullscreen and keyboard regressions passed')
 
 
 if __name__ == '__main__':

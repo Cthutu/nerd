@@ -41,6 +41,8 @@ on "linux" {
         resize_event_valid  bool        -- Whether a resize has been reported.
         resize_event_width  u16         -- Last width reported via Resized.
         resize_event_height u16         -- Last height reported via Resized.
+        keys_down           [32]u8      -- Physical keys indexed by X11 keycode.
+        detectable_repeat   bool        -- The server omits synthetic releases.
         gl_context          GLXContext  -- GLX context exposed through
         --     `FrameContext`.
     }
@@ -298,6 +300,7 @@ on "linux" {
         return on keysym {
             X_KEYSYM_BACKSPACE      => FrameScanCode.Backspace
             X_KEYSYM_TAB            => FrameScanCode.Tab
+            ' '.as(XKeySym)         => FrameScanCode.Space
             X_KEYSYM_ENTER          => FrameScanCode.Enter
             X_KEYSYM_ESCAPE         => FrameScanCode.Escape
             X_KEYSYM_DELETE         => FrameScanCode.Delete
@@ -339,6 +342,10 @@ on "linux" {
         }
     }
 
+    test "X11 space maps to the frame Space key" {
+        assert frame_linux_scan_code_from_keysym(' '.as(XKeySym)) == FrameScanCode.Space
+    }
+
     -- Updates system-level modifier state from a key transition.
     frame_linux_update_modifier_state :: fn (system    : ^FrameSystem,
                                              scan_code : FrameScanCode,
@@ -359,7 +366,19 @@ on "linux" {
         return text.utf8_decode(bytes).0
     }
 
-    -- Queues key and character events from an X11 key event.
+    -- Older X servers express repeats as adjacent release/press pairs with
+    -- identical keycodes and timestamps. Leave the press queued for text input.
+    frame_linux_is_repeat_release :: fn (event: ^XKeyEvent) -> bool {
+        on XPending(event.display) == 0 => return no
+        next_event : XEvent
+        _                   := XPeekEvent(event.display, ^next_event)
+
+        on next_event.type != X_EVENT_KEY_PRESS => return no
+        next_key := (^next_event).as(usize).as(^XKeyEvent)
+        return next_key.window == event.window && next_key.keycode == event.keycode && next_key.time == event.time
+    }
+
+    -- Queues a physical transition and translates every press for text input.
     frame_linux_push_key_event :: fn (system  : ^FrameSystem,
                                       info    : ^FrameInfo,
                                       event   : ^XKeyEvent,
@@ -367,15 +386,22 @@ on "linux" {
         keysym    := XLookupKeysym(event, 0)
         scan_code := frame_linux_scan_code_from_keysym(keysym)
 
-        frame_linux_update_modifier_state(system, scan_code, is_down)
+        keys     := info.platform_info.keys_down[..]
+        byte     := event.keycode / 8
+        bit      := (1 << (event.keycode % 8)).as(u8)
+        was_down := (keys[byte] & bit) != 0
 
-        on is_down {
-            yes => info.events.push(FrameEvent.KeyPress { scan_code })
-
-            no => info.events.push(FrameEvent.KeyRelease { scan_code })
+        on !is_down => {
+            keys[byte] = keys[byte] & ~bit
+            frame_linux_update_modifier_state(system, scan_code, no)
+            info.events.push(FrameEvent.KeyRelease { scan_code })
+            return
         }
-
-        on !is_down => return
+        keys[byte] = keys[byte] | bit
+        on !was_down => {
+            frame_linux_update_modifier_state(system, scan_code, yes)
+            info.events.push(FrameEvent.KeyPress { scan_code })
+        }
 
         buffer            : [8]u8
         translated_keysym : XKeySym
@@ -436,7 +462,7 @@ on "linux" {
         defer temp_arena.restore(mark)
 
         _          := XStoreName(display, window, frame_cstr_temp(frame.title))
-        event_mask := (X_STRUCTURE_NOTIFY_MASK | X_EXPOSURE_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK).as(XLong)
+        event_mask := (X_STRUCTURE_NOTIFY_MASK | X_EXPOSURE_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK | X_KEYMAP_STATE_MASK).as(XLong)
         _          := XSelectInput(display, window, event_mask)
 
         wm_delete := XInternAtom(display,
@@ -449,7 +475,10 @@ on "linux" {
         frame_extents := XInternAtom(display,
                                      frame_cstr_temp("_NET_FRAME_EXTENTS"),
                                      0)
-        _ := XSetWMProtocols(display, window, ^wm_delete, 1)
+        _                         := XSetWMProtocols(display, window, ^wm_delete, 1)
+        supported         : XBool
+        detectable_repeat         := XkbSetDetectableAutoRepeat(display, 1, ^supported) != 0 && supported != 0
+
         _ := XMapWindow(display, window)
 
         platform_info : PlatformFrameInfo
@@ -465,6 +494,7 @@ on "linux" {
         platform_info.restore_height = frame.height
         platform_info.full_screen = no
         platform_info.resizable = frame.resizable
+        platform_info.detectable_repeat = detectable_repeat
 
         info := FrameInfo { id events: nil platform_info }
         system.frames.push(info)
@@ -560,7 +590,13 @@ on "linux" {
 
             X_EVENT_KEY_RELEASE => {
                 key := event.as(usize).as(^XKeyEvent)
-                frame_linux_push_key_event(system, info, key, no)
+                on info.platform_info.detectable_repeat ||
+                    !frame_linux_is_repeat_release(key) => frame_linux_push_key_event(system, info, key, no)
+            }
+
+            X_EVENT_KEYMAP_NOTIFY => {
+                keymap := event.as(usize).as(^XKeymapEvent)
+                info.platform_info.keys_down = keymap.key_vector
             }
 
             X_EVENT_CONFIGURE_NOTIFY => {

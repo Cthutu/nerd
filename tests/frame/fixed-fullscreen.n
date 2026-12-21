@@ -1,13 +1,17 @@
 use std.frame
 
-ffi "frame-peer" mock_hints_flags () -> i64
+ffi "frame-peer" {
+    mock_hints_flags           () -> i64
+    mock_set_detectable_repeat (enabled: i32)
+    mock_queue_keyboard        ()
+}
 
 main :: fn () {
     system := FrameSystem.init()
     defer system.done()
     frame := Frame { width: 800 height: 600 resizable: no ... }
     system.apply(^frame)
-    for _ in [0..3] {
+    for _ in [0 .. 3] {
         frame.full_screen = yes
         system.apply(^frame)
         system.update(^frame)
@@ -57,4 +61,42 @@ main :: fn () {
     assert frame.width == 320
     assert frame.height == 240
     system.close(^frame)
+    for detectable in [0 .. 2] {
+        mock_set_detectable_repeat(detectable)
+        frame = Frame { width: 320 height: 240 ... }
+        system.apply(^frame)
+        mock_queue_keyboard()
+        assert system.loop()
+        observed : [9]u8
+        count    : usize
+
+        for event := system.poll(^frame);
+            event != FrameEvent.None;
+            event = system.poll(^frame) {
+            kind : u8
+            on event {
+                KeyPress { scan_code } => {
+                    assert scan_code == FrameScanCode.A
+                    kind = 'P'
+                }
+
+                KeyRelease { scan_code } => {
+                    assert scan_code == FrameScanCode.A
+                    kind = 'R'
+                }
+
+                Character { codepoint } => {
+                    assert codepoint == 'a'
+                    kind = 'C'
+                }
+            }
+            on kind == 0 => again
+            assert count < observed.count
+            observed[count] = kind
+            count += 1
+        }
+        assert count == observed.count
+        assert observed[..].as(string) == "PCCRPCRCR"
+        system.close(^frame)
+    }
 }

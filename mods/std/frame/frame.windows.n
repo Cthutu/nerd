@@ -221,6 +221,11 @@ on "windows" {
                                      message : u32,
                                      wparam  : usize,
                                      lparam  : isize) -> isize {
+        -- Win32 marks repeated downs with the previous key state bit.
+        -- The message pump has already called TranslateMessage for text.
+        on (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) &&
+            (lparam.as(usize) & (1 << 30)) != 0 => return 0
+
         info := frame_windows_find_info_for_window(window)
 
         on message {
@@ -879,6 +884,58 @@ on "windows" {
         info := frame_system_find_info(system, frame.id)
         on info == nil || info.platform_info.device_context == nil => return
         _ := SwapBuffers(info.platform_info.device_context)
+    }
+
+    test "Windows key repeats only produce character events" {
+        system := FrameSystem.init()
+        defer system.done()
+        frame := Frame { width: 320 height: 240 ... }
+        system.apply(^frame)
+        info := frame_system_find_info(^system, frame.id)
+        assert info != nil
+        window          := info.platform_info.window
+        downs  : [2]u32 = [WM_KEYDOWN, WM_SYSKEYDOWN]
+        ups    : [2]u32 = [WM_KEYUP, WM_SYSKEYUP]
+
+        for i in [0 .. 2] {
+            first := info.events.count
+            _     := SendMessage(window, downs[i], VK_SPACE, 1)
+            _     := SendMessage(window, WM_CHAR, 32, 1)
+            _     := SendMessage(window, downs[i], VK_SPACE, 1 | (1 << 30))
+            _     := SendMessage(window, WM_CHAR, 32, 1 | (1 << 30))
+            _     := SendMessage(window, ups[i], VK_SPACE, 1 | (1 << 30) | (1 << 31))
+
+            assert info.events.count == first + 4
+            on info.events[first] {
+                KeyPress { scan_code } => {
+                    assert scan_code == FrameScanCode.Space
+                }
+
+                else => {
+                    assert no
+                }
+            }
+            for j in [1 .. 3] {
+                on info.events[first + j.as(usize)] {
+                    Character { codepoint } => {
+                        assert codepoint == 32
+                    }
+
+                    else => {
+                        assert no
+                    }
+                }
+            }
+            on info.events[first + 3] {
+                KeyRelease { scan_code } => {
+                    assert scan_code == FrameScanCode.Space
+                }
+
+                else => {
+                    assert no
+                }
+            }
+        }
     }
 
 }

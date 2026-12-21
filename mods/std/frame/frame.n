@@ -196,8 +196,8 @@ pub FrameEvent :: enum {
         height u16
     }
 
-    -- A physical key was pressed. `scan_code` uses the common `FrameScanCode`
-    -- enum when the platform key can be translated.
+    -- A physical key was pressed. Holding the key produces no further KeyPress.
+    -- `scan_code` uses the common `FrameScanCode` enum when it can be translated.
     KeyPress {
         scan_code FrameScanCode
     }
@@ -208,8 +208,8 @@ pub FrameEvent :: enum {
         scan_code FrameScanCode
     }
 
-    -- A character was entered after translating a key press through the
-    -- platform keyboard layout.
+    -- A character was entered through the platform keyboard layout.
+    -- Character events also include keyboard auto-repeat.
     Character {
         codepoint u32
     }
