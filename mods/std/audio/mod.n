@@ -1,0 +1,157 @@
+-- Nerd Standard Library (NSL) Default-device stereo playback with an explicitly
+-- owned stream.
+
+use std.atomics
+use std.thread
+use std.time
+
+pub StereoFrame :: plex {
+    left  f32
+    right f32
+}
+
+-- Fill every frame with finite samples in [-1, 1]. The buffer is borrowed for
+-- this call. Use preallocated state and bounded work on the worker.
+pub Render :: fn (frames: []StereoFrame, context: ^void)
+
+pub AudioError :: enum {
+    InvalidArgument
+    AlreadyStarted
+    UnsupportedSampleRate
+    NoOutput
+    StartTimeout
+    BackendFailure
+}
+
+pub impl Display for AudioError {
+
+    show :: fn (self: ^Self) -> string {
+        return on self^ {
+            InvalidArgument        => "invalid audio arguments"
+            AlreadyStarted         => "audio stream already started"
+            UnsupportedSampleRate  => "unsupported audio sample rate"
+            NoOutput               => "audio output unavailable"
+            StartTimeout           => "audio startup timed out"
+            BackendFailure         => "audio backend failed"
+        }
+    }
+
+}
+
+Stopped  :: 0
+Starting :: 1
+Running  :: 2
+
+-- A zero-initialised owner. Keep it at a fixed address and use all methods from
+-- the owner thread. The callback context must outlive stop().
+pub PlaybackStream :: plex {
+    owner       Thread
+    render      Render
+    context     ^void
+    sample_rate u32
+    quit        atomic[i32]
+    state       atomic[i32]
+    failure     AudioError
+}
+
+pcm :: fn (value: f32) -> i16 {
+    on value != value => return 0
+    on value >= 1.0   => return 32767
+    on value <= -1.0  => return -32767
+    return (value * 32767.0).as(i16)
+}
+
+render_pcm :: fn (stream: ^PlaybackStream, frames: []StereoFrame, pcm_out: ^i16) {
+    stream.render(frames, stream.context)
+    for i in [0 .. frames.count] {
+        pcm_out[2 * i] = pcm(frames[i].left)
+        pcm_out[2 * i + 1] = pcm(frames[i].right)
+    }
+}
+
+worker :: fn (context: ^void) {
+    stream := context.as(^PlaybackStream)
+    defer stream.state.store(Stopped)
+    pump(stream) else [failure] {
+        stream.failure = failure
+        return
+    }
+}
+
+impl PlaybackStream {
+
+    -- The callback may run before start returns. A failed start joins its
+    -- worker and releases the borrowed context before returning.
+    pub start :: fn (self        : ^PlaybackStream,
+                     sample_rate : u32,
+                     render      : Render,
+                     context     : ^void) -> void\AudioError {
+        on self.owner.started => return (AudioError.AlreadyStarted)!
+        on sample_rate == 0 ||
+            render.as(^void) == nil => return (AudioError.InvalidArgument)!
+        -- Both backends can represent this range without overflowing a
+        -- native sample or byte rate. An endpoint can impose a tighter limit.
+        on sample_rate > 768000 => return (AudioError.UnsupportedSampleRate)!
+        self.sample_rate = sample_rate
+        self.render = render
+        self.context = context
+        self.failure = AudioError.BackendFailure
+        self.quit.store(0)
+        self.state.store(Starting)
+        on !self.owner.start(worker, self.as(^void)) => {
+            self.state.store(Stopped)
+            self.context = nil
+            return (AudioError.BackendFailure)!
+        }
+
+        deadline := now().add(from_secs(5))
+        for self.state.load() == Starting && now() < deadline {
+            sleep_ms(1)
+        }
+        state := self.state.load()
+        on state == Running => return
+        self.stop()
+        on state == Starting => return (AudioError.StartTimeout)!
+        return (self.failure)!
+    }
+
+    pub running :: fn (self: ^PlaybackStream) => self.state.load() == Running
+
+    -- Join before returning. An idle stop succeeds and pending output need
+    -- not drain. A backend failure also needs stop before starting again.
+    pub stop :: fn (self: ^PlaybackStream) {
+        self.quit.store(1)
+        on !self.owner.join() => abort("Audio thread join failed")
+        self.context = nil
+    }
+
+}
+
+test "PCM saturates positive and negative peaks" {
+    assert pcm(1.4) == 32767
+    assert pcm(-1.4) == -32767
+    assert pcm(0.0) == 0
+}
+
+render_test_frames :: fn (frames: []StereoFrame, context: ^void) {
+    count := context.as(^usize)
+    count^ += frames.count
+    for frame in frames {
+        frame.left = 1.0
+        frame.right = -0.5
+    }
+}
+
+test "render uses stereo frames and writes interleaved PCM" {
+    stream : PlaybackStream
+    count  : usize
+    frames : [2]StereoFrame
+    output : [4]i16
+
+    stream.render = render_test_frames
+    stream.context = (^count).as(^void)
+    render_pcm(^stream, frames[..], ^output[0])
+    assert count == 2
+    assert output[0] == 32767 && output[1] == -16383
+    assert output[2] == 32767 && output[3] == -16383
+}

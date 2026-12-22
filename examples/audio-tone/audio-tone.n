@@ -1,0 +1,26 @@
+audio :: use std.audio
+
+use std.maths
+use std.time
+
+sample_rate :: 48_000
+
+render_tone :: fn (frames: []audio.StereoFrame, context: ^void) {
+    phase := context.as(^f64)
+    for frame in frames {
+        value := (0.1 * sin(phase^)).as(f32)
+        frame.left = value
+        frame.right = value
+        phase^ += tau * 440.0 / sample_rate.as(f64)
+        on phase^ >= tau => phase^ -= tau
+    }
+}
+
+main :: fn () -> void\(audio.AudioError) {
+    stream : audio.PlaybackStream
+    phase  : f64
+
+    stream.start(sample_rate, render_tone, ^phase)?
+    defer stream.stop()
+    sleep_ms(500)
+}

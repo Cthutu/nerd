@@ -1,0 +1,71 @@
+on "linux" {
+
+    use os.pulse
+
+    BufferMs      :: 30
+    BytesPerFrame :: 4
+    ChunkFrames   :: 512
+
+    -- The worker owns PulseAudio's objects. Bound each I/O wait so stop can
+    -- join the worker even if the server stops sending events.
+    poll :: fn (loop: ^void) -> bool {
+        return pa_mainloop_prepare(loop, 20000) >= 0 && pa_mainloop_poll(loop) >= 0 && pa_mainloop_dispatch(loop) >= 0
+    }
+
+    pump :: fn (s: ^PlaybackStream) -> void\AudioError {
+        loop := pa_mainloop_new()
+        on loop == nil => return (AudioError.BackendFailure)!
+        defer pa_mainloop_free(loop)
+
+        context := pa_context_new(pa_mainloop_get_api(loop), c"Nerd Audio")
+        on context == nil => return (AudioError.BackendFailure)!
+        defer pa_context_unref(context)
+        on pa_context_connect(context, nil, NoAutospawn, nil) < 0 => return (AudioError.NoOutput)!
+        defer pa_context_disconnect(context)
+        for pa_context_get_state(context) != ContextReady {
+            on s.quit.load() != 0 ||
+                pa_context_get_state(context) >= ContextFailed ||
+                !poll(loop) => return (AudioError.NoOutput)!
+        }
+
+        spec := SampleSpec { format: S16LE rate: s.sample_rate channels: 2 }
+        -- Request 30 ms of latency and let the server choose the request size and prebuffer.
+        buffer_frames := s.sample_rate * BufferMs / 1000
+        on buffer_frames == 0 => buffer_frames = 1
+        attrs := BufferAttr {
+            maxlength : ServerDefault
+            tlength   : buffer_frames * BytesPerFrame
+            prebuf    : ServerDefault
+            minreq    : ServerDefault
+            fragsize  : ServerDefault
+        }
+        playback := pa_stream_new(context, c"Playback", ^spec, nil)
+        on playback == nil => return (AudioError.BackendFailure)!
+        defer pa_stream_unref(playback)
+        on pa_stream_connect_playback(playback, nil, ^attrs, AdjustLatency, nil, nil) < 0 => return (AudioError.BackendFailure)!
+        defer pa_stream_disconnect(playback)
+        for pa_stream_get_state(playback) != PlaybackReady {
+            on s.quit.load() != 0 ||
+                pa_stream_get_state(playback) >= PlaybackFailed ||
+                !poll(loop) => return (AudioError.NoOutput)!
+        }
+
+        frames  : [ChunkFrames]StereoFrame
+        samples : [ChunkFrames * 2]i16
+
+        for s.quit.load() == 0 &&
+            pa_stream_get_state(playback) == PlaybackReady {
+            bytes := pa_stream_writable_size(playback)
+            on bytes.as(isize) < 0 => return (AudioError.BackendFailure)!
+            on bytes >= BytesPerFrame => {
+                count := bytes / BytesPerFrame
+                on count > ChunkFrames => count = ChunkFrames
+                render_pcm(s, frames[..count], ^samples[0])
+                on pa_stream_write(playback, ^samples[0], count * BytesPerFrame, nil, 0, SeekRelative) < 0 => return (AudioError.BackendFailure)!
+                on s.state.load() == Starting => s.state.store(Running)
+            }
+                else on !poll(loop) => return (AudioError.BackendFailure)!
+        }
+    }
+
+}

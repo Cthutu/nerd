@@ -1,0 +1,67 @@
+on "linux" {
+
+    pub ContextReady   :: 4  -- PA_CONTEXT_READY
+    pub ContextFailed  :: 5  -- PA_CONTEXT_FAILED
+    pub PlaybackReady  :: 2  -- PA_STREAM_READY
+    pub PlaybackFailed :: 3  -- PA_STREAM_FAILED
+    pub S16LE          :: 3  -- PA_SAMPLE_S16LE on Nerd's Linux host
+    pub AdjustLatency  :: 0x2000  -- PA_STREAM_ADJUST_LATENCY
+    pub SeekRelative   :: 0  -- PA_SEEK_RELATIVE
+    pub ServerDefault  :: 0xffffffff
+
+    pub NoAutospawn :: 1  -- PA_CONTEXT_NOAUTOSPAWN
+
+    pub SampleSpec :: plex #c {
+        format   i32
+        rate     u32
+        channels u8
+    }
+
+    pub BufferAttr :: plex #c {
+        maxlength u32
+        tlength   u32
+        prebuf    u32
+        minreq    u32
+        fragsize  u32
+    }
+
+    ffi "pulse" {
+        pub pa_mainloop_new      () -> ^void
+        pub pa_mainloop_free     (loop: ^void)
+        pub pa_mainloop_get_api  (loop: ^void) -> ^void
+        pub pa_mainloop_prepare  (loop: ^void, timeout_us: i32) -> i32
+        pub pa_mainloop_poll     (loop: ^void) -> i32
+        pub pa_mainloop_dispatch (loop: ^void) -> i32
+
+        pub pa_context_new        (api: ^void, name: ^i8) -> ^void
+        pub pa_context_connect    (context : ^void,
+                                   server  : ^i8,
+                                   flags   : u32,
+                                   spawn   : ^void) -> i32
+        pub pa_context_get_state  (context: ^void) -> i32
+        pub pa_context_disconnect (context: ^void)
+        pub pa_context_unref      (context: ^void)
+
+        pub pa_stream_new              (context  : ^void,
+                                        name     : ^i8,
+                                        spec     : ^SampleSpec,
+                                        channels : ^void) -> ^void
+        pub pa_stream_connect_playback (playback : ^void,
+                                        device   : ^i8,
+                                        attrs    : ^BufferAttr,
+                                        flags    : u32,
+                                        volume   : ^void,
+                                        sync     : ^void) -> i32
+        pub pa_stream_get_state        (playback: ^void) -> i32
+        pub pa_stream_writable_size    (playback: ^void) -> usize
+        pub pa_stream_write            (playback : ^void,
+                                        data     : ^void,
+                                        bytes    : usize,
+                                        release  : fn (data: ^void),
+                                        offset   : i64,
+                                        seek     : i32) -> i32
+        pub pa_stream_disconnect       (playback: ^void) -> i32
+        pub pa_stream_unref            (playback: ^void)
+    }
+
+}

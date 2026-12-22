@@ -1,0 +1,85 @@
+on "windows" {
+
+    -- Shared-mode, event-driven WASAPI. One stream, owned by a joinable worker.
+    use os.wasapi
+    use os.windows
+
+    -- WASAPI chooses its buffer size. Process large requests in fixed scratch
+    -- space.
+    fill :: fn (s: ^PlaybackStream, r: ^Renderer, count: u32) -> bool {
+        on count == 0 => return yes
+        data : ^i16
+        on r.api.get(r, count, ^data) < 0 => return no
+        frames : [512]StereoFrame
+        offset : u32
+
+        for offset < count {
+            n := count - offset
+            on n > 512 => n = 512
+            render_pcm(s, frames[..n.as(usize)], ^data[2 * offset])
+            offset += n
+        }
+        return r.api.submit(r, count, 0) >= 0
+    }
+
+    pump :: fn (s: ^PlaybackStream) -> void\AudioError {
+        on CoInitializeEx(nil, 0) < 0 => return (AudioError.BackendFailure)!
+        defer CoUninitialize()
+        event := CreateEventW(nil, 0, 0, nil)
+        on event == nil => return (AudioError.BackendFailure)!
+        defer CloseHandle(event)
+
+        devices : ^Enumerator
+        on CoCreateInstance(^enumerator_class, nil, 1, ^enumerator_id, ^devices) < 0 => return (AudioError.BackendFailure)!
+        defer devices.api.release(devices)
+        endpoint : ^Endpoint
+        on devices.api.default_endpoint(devices, 0, 0, ^endpoint) < 0 => return (AudioError.NoOutput)!
+        defer endpoint.api.release(endpoint)
+        client : ^Client
+        on endpoint.api.activate(endpoint, ^client_id, 1, nil, ^client) < 0 => return (AudioError.BackendFailure)!
+        defer client.api.release(client)
+
+        -- EVENTCALLBACK | AUTOCONVERTPCM. The audio engine adapts the endpoint
+        -- rate/channel layout. Shared event-driven streams use zero time periods.
+        format := Format {
+            tag              : 1
+            channels         : 2
+            rate             : s.sample_rate
+            bytes_per_second : s.sample_rate * 4
+            alignment        : 4
+            bits             : 16
+            extra            : 0
+        }
+        result := client.api.init(client, 0, 0x80040000, 0, 0, ^format, nil)
+
+        on result.as(u32) == 0x88890008 => return (AudioError.UnsupportedSampleRate)!
+        on result < 0 => return (AudioError.BackendFailure)!
+        on client.api.set_event(client, event) < 0 => return (AudioError.BackendFailure)!
+        capacity : u32
+        on client.api.capacity(client, ^capacity) < 0 ||
+            capacity == 0 => return (AudioError.BackendFailure)!
+        r : ^Renderer
+        on client.api.service(client, ^renderer_id, ^r) < 0 => return (AudioError.BackendFailure)!
+        defer r.api.release(r)
+        on !fill(s, r, capacity)        => return (AudioError.BackendFailure)!
+        on client.api.start(client) < 0 => return (AudioError.BackendFailure)!
+        defer client.api.stop(client)
+        s.state.store(Running)
+        last_event := now()
+
+        for s.quit.load() == 0 {
+            wait := WaitForSingleObject(event, 20)
+            on wait == WAIT_TIMEOUT => {
+                on elapsed(last_event, now()) >= from_secs(2) => return (AudioError.BackendFailure)!
+                again
+            }
+            on wait != WAIT_OBJECT_0 => return (AudioError.BackendFailure)!
+            last_event = now()
+            pending : u32
+            on client.api.padding(client, ^pending) < 0 ||
+                pending > capacity => return (AudioError.BackendFailure)!
+            on !fill(s, r, capacity - pending) => return (AudioError.BackendFailure)!
+        }
+    }
+
+}

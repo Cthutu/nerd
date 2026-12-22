@@ -47,6 +47,8 @@ library is organised into three layers:
 - `std.files`
   Portable file handles, whole-file operations, filesystem queries, and lexical
   path processing.
+- `std.audio`
+  Default-device stereo PCM playback on Windows and Linux with a caller-selected sample rate.
 - `std.maths`
   Mathematical constants, scalar functions, and small geometry helper types.
 - `std.memory`
@@ -349,6 +351,33 @@ the saved mode and flush unread bytes atomically. This covers reports already in
 flight during teardown without adding a shutdown query. Fresh input after mode
 restoration belongs to the next reader. Explicit `term_raw_mode_enable(no)` retains
 its immediate mode-restoration behaviour.
+
+### `std.audio`
+
+A zero-initialised `PlaybackStream` starts shared playback on the default
+output. Pass a sample rate in frames per second, a `Render` callback, and an
+optional borrowed context to `start`. The callback runs at the requested sample
+rate for the lifetime of the stream. The backend adapts to the endpoint format
+or reports an `AudioError` at startup.
+
+Each render call lends a variable-length slice of `StereoFrame` values. Fill both
+`f32` channels of every frame with finite samples in `[-1, 1]`. Keep render work
+bounded and use preallocated state with nonblocking synchronisation. The worker
+can invoke the callback during startup, so initialise the context before
+calling `start`.
+
+The owner calls all stream methods from one thread and keeps the stream at a
+fixed address. `running` becomes false when the worker exits, including after
+device or server loss. Call `stop` before reusing the stream after such a failure.
+`stop` works on an idle stream, joins the worker, and discards pending output.
+A failed `start` also joins the worker before returning. The callback buffer is
+valid for the duration of the call and the context remains borrowed until
+`stop` returns or startup fails.
+
+Windows uses WASAPI. Linux playback links against `libpulse` and uses a
+PulseAudio server or PipeWire with `pipewire-pulse`.
+Run `just run-example audio-tone` for a half-second, 440 Hz tone on the
+default output. [Example](../examples/audio-tone/audio-tone.n)
 
 ### `std.frame`, `std.gfx`, and `std.opengl`
 
