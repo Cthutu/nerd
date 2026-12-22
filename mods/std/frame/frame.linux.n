@@ -462,7 +462,7 @@ on "linux" {
         defer temp_arena.restore(mark)
 
         _          := XStoreName(display, window, frame_cstr_temp(frame.title))
-        event_mask := (X_STRUCTURE_NOTIFY_MASK | X_EXPOSURE_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK | X_KEYMAP_STATE_MASK).as(XLong)
+        event_mask := (X_STRUCTURE_NOTIFY_MASK | X_EXPOSURE_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK | X_KEYMAP_STATE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_ENTER_WINDOW_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK).as(XLong)
         _          := XSelectInput(display, window, event_mask)
 
         wm_delete := XInternAtom(display,
@@ -496,7 +496,7 @@ on "linux" {
         platform_info.resizable = frame.resizable
         platform_info.detectable_repeat = detectable_repeat
 
-        info := FrameInfo { id events: nil platform_info }
+        info := FrameInfo { id events: nil platform_info ... }
         system.frames.push(info)
         frame.id = id
         frame_linux_apply_resize_hints(frame_system_find_info(system, id),
@@ -578,11 +578,99 @@ on "linux" {
         frame_linux_capture_geometry(info, x, y, width.as(u16), height.as(u16))
     }
 
+    frame_linux_mouse :: fn (info: ^FrameInfo, event: ^XButtonEvent) {
+        x        := event.x
+        y        := event.y
+        platform := ^info.platform_info
+        width    := on platform.resize_event_width > 0 => platform.resize_event_width else platform.width
+        height   := on platform.resize_event_height > 0 => platform.resize_event_height else platform.height
+        inside   := x >= 0 && y >= 0 && x < width.as(i32) && y < height.as(i32)
+
+        on event.type {
+            X_EVENT_ENTER_NOTIFY => {
+                frame_mouse_position(info, x, y, yes)
+                return
+            }
+
+            X_EVENT_LEAVE_NOTIFY => {
+                frame_mouse_position(info, x, y, no)
+                return
+            }
+
+            X_EVENT_MOTION_NOTIFY => {
+                frame_mouse_position(info, x, y, inside)
+                info.events.push(FrameEvent.MouseMove { x y })
+                return
+            }
+        }
+        frame_mouse_position(info, x, y, inside)
+        down := event.type == X_EVENT_BUTTON_PRESS
+        on event.button {
+            1  => frame_mouse_button(info, FrameMouseButton.Left, down)
+            2  => frame_mouse_button(info, FrameMouseButton.Middle, down)
+            3  => frame_mouse_button(info, FrameMouseButton.Right, down)
+
+            4 => on down => info.events.push(FrameEvent.MouseWheel { delta: 1.0 x y })
+
+            5 => on down => info.events.push(FrameEvent.MouseWheel { delta: -1.0 x y })
+        }
+    }
+
+    test "X11 mouse translates buttons, vertical wheel and drag boundaries" {
+        system             := FrameSystem.init()
+        info   : FrameInfo
+
+        info.platform_info.width = 320
+        info.platform_info.height = 240
+        defer info.events.free()
+        event : XEvent
+        b              := (^event).as(^XButtonEvent)
+
+        b.x = 20
+        b.y = 30
+        b.type = X_EVENT_BUTTON_PRESS
+        b.button = 3
+        frame_linux_handle_event(^system, ^info, ^event)
+        assert info.mouse.right && info.mouse.inside
+        b.button = 5
+        frame_linux_handle_event(^system, ^info, ^event)
+        b.type = X_EVENT_BUTTON_RELEASE
+        frame_linux_handle_event(^system, ^info, ^event)
+        assert info.events.count == 3
+        on info.events[2] {
+            MouseWheel { delta, x, y } => {
+                assert delta == -1.0 && x == 20 && y == 30
+            }
+
+            else => {
+                assert no
+            }
+        }
+        b.type = X_EVENT_MOTION_NOTIFY
+        b.x = -5
+        frame_linux_handle_event(^system, ^info, ^event)
+        assert !info.mouse.inside && info.mouse.right && info.mouse.x == -5
+        b.type = X_EVENT_FOCUS_OUT
+        frame_linux_handle_event(^system, ^info, ^event)
+        assert !info.mouse.right
+        assert info.events[6] == FrameEvent.FocusLost
+    }
+
     -- Converts one native X11 event into queued frame events.
     frame_linux_handle_event :: fn (system : ^FrameSystem,
                                     info   : ^FrameInfo,
                                     event  : ^XEvent) {
+        on event.type >= X_EVENT_BUTTON_PRESS &&
+            event.type <= X_EVENT_LEAVE_NOTIFY => {
+            frame_linux_mouse(info, event.as(usize).as(^XButtonEvent))
+            return
+        }
         on event.type {
+            X_EVENT_FOCUS_OUT => {
+                frame_mouse_cancel(info)
+                info.events.push(FrameEvent.FocusLost)
+            }
+
             X_EVENT_KEY_PRESS => {
                 key := event.as(usize).as(^XKeyEvent)
                 frame_linux_push_key_event(system, info, key, yes)

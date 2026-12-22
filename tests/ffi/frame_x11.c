@@ -27,8 +27,14 @@ Window            XCreateSimpleWindow(Display*      d,
     height = h;
     return 2;
 }
-int    XStoreName(Display* d, Window w, const char* name) { return 0; }
-int    XSelectInput(Display* d, Window w, long mask) { return 0; }
+int XStoreName(Display* d, Window w, const char* name) { return 0; }
+int XSelectInput(Display* d, Window w, long mask)
+{
+    long mouse = ButtonPressMask | ButtonReleaseMask | PointerMotionMask |
+                 EnterWindowMask | LeaveWindowMask | FocusChangeMask;
+    assert((mask & mouse) == mouse);
+    return 0;
+}
 Atom   XInternAtom(Display* d, const char* name, Bool only) { return 1; }
 Status XSetWMProtocols(Display* d, Window w, Atom* atoms, int count)
 {
@@ -140,6 +146,22 @@ static void queue_key(int type, Time time)
                  .keycode = 38,
                  .time    = time},
     };
+}
+
+void mock_queue_mouse(void)
+{
+    assert(queue_read == queue_count);
+    queue_read = queue_count = 0;
+    queue[queue_count++] =
+        (XEvent){.xcrossing = {.type = EnterNotify, .x = 4, .y = 5}};
+    queue[queue_count++] = (XEvent){
+        .xbutton = {.type = ButtonPress, .button = Button1, .x = 6, .y = 7}};
+    queue[queue_count++] =
+        (XEvent){.xmotion = {.type = MotionNotify, .x = 8, .y = 9}};
+    queue[queue_count++] =
+        (XEvent){.xcrossing = {.type = LeaveNotify, .x = -1, .y = 9}};
+    queue[queue_count++] = (XEvent){
+        .xbutton = {.type = ButtonRelease, .button = Button1, .x = -2, .y = 9}};
 }
 
 void mock_queue_keyboard(void)

@@ -4715,11 +4715,11 @@ main :: fn () {
       "uri": "__REPO_URI__/mods/std/frame/frame.n",
       "range": {
         "start": {
-          "line": 212,
+          "line": 256,
           "character": 4
         },
         "end": {
-          "line": 212,
+          "line": 256,
           "character": 13
         }
       }
@@ -4830,11 +4830,11 @@ main :: fn () {
       "uri": "__REPO_URI__/mods/std/frame/frame.n",
       "range": {
         "start": {
-          "line": 200,
+          "line": 217,
           "character": 4
         },
         "end": {
-          "line": 200,
+          "line": 217,
           "character": 12
         }
       }

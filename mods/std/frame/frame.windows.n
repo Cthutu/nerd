@@ -217,6 +217,62 @@ on "windows" {
         }
     }
 
+    frame_windows_mouse :: fn (info    : ^FrameInfo,
+                               message : u32,
+                               wparam  : usize,
+                               lparam  : isize) {
+        window := info.platform_info.window
+        point := POINT {
+            x : (lparam & 0xffff).as(i16).as(i32)
+            y : ((lparam >> 16) & 0xffff).as(i16).as(i32)
+        }
+        on message == WM_MOUSEWHEEL => {
+            on ScreenToClient(window, ^point) == 0 => return
+        }
+        x      := point.x
+        y      := point.y
+        inside := x >= 0 && y >= 0 && x < info.platform_info.width.as(i32) && y < info.platform_info.height.as(i32)
+
+        on inside &&
+            !info.mouse.inside => {
+            track := TRACKMOUSEEVENT {
+                cbSize    : TRACKMOUSEEVENT.size.as(DWORD)
+                dwFlags   : TME_LEAVE
+                hwndTrack : window
+                ...
+            }
+            _ := TrackMouseEvent(^track)
+        }
+        frame_mouse_position(info, x, y, inside)
+        on message == WM_MOUSEMOVE => {
+            info.events.push(FrameEvent.MouseMove { x y })
+            return
+        }
+        on message == WM_MOUSEWHEEL => {
+            delta := ((wparam >> 16) & 0xffff).as(i16).as(f64) / WHEEL_DELTA.as(f64)
+            info.events.push(FrameEvent.MouseWheel { delta x y })
+            return
+        }
+        button := FrameMouseButton.Left
+        on message == WM_RBUTTONDOWN ||
+            message == WM_RBUTTONUP => button = FrameMouseButton.Right
+        on message == WM_MBUTTONDOWN ||
+            message == WM_MBUTTONUP => button = FrameMouseButton.Middle
+        down := message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN
+        on down &&
+            GetCapture() != window => {
+            _ := SetCapture(window)
+        }
+        frame_mouse_button(info, button, down)
+        on !down &&
+            !info.mouse.left &&
+            !info.mouse.middle &&
+            !info.mouse.right &&
+            GetCapture() == window => {
+            _ := ReleaseCapture()
+        }
+    }
+
     frame_windows_window_proc :: fn (window  : ^void,
                                      message : u32,
                                      wparam  : usize,
@@ -228,7 +284,33 @@ on "windows" {
 
         info := frame_windows_find_info_for_window(window)
 
+        on info != nil &&
+            (message == WM_MOUSEMOVE || message == WM_MOUSEWHEEL || message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MBUTTONDOWN || message == WM_MBUTTONUP || message == WM_RBUTTONDOWN || message == WM_RBUTTONUP) => {
+            frame_windows_mouse(info, message, wparam, lparam)
+            return 0
+        }
         on message {
+            WM_MOUSELEAVE => {
+                on info != nil => frame_mouse_position(info, info.mouse.x, info.mouse.y, no)
+                return 0
+            }
+
+            WM_CAPTURECHANGED => {
+                on info != nil => frame_mouse_cancel(info)
+                return 0
+            }
+
+            WM_KILLFOCUS => {
+                on info != nil => {
+                    frame_mouse_cancel(info)
+                    on GetCapture() == window => {
+                        _ := ReleaseCapture()
+                    }
+                    info.events.push(FrameEvent.FocusLost)
+                }
+                return DefWindowProc(window, message, wparam, lparam)
+            }
+
             WM_GETMINMAXINFO => {
                 on info != nil &&
                     !info.platform_info.resizable &&
@@ -496,7 +578,7 @@ on "windows" {
             platform_info.resizable = frame.resizable
             platform_info.closed_queued = no
 
-            info := FrameInfo { id events: nil platform_info }
+            info := FrameInfo { id events: nil platform_info ... }
             frame_windows_push_resize(^info, frame.width, frame.height)
             system.frames.push(info)
             frame.id = id
@@ -884,6 +966,50 @@ on "windows" {
         info := frame_system_find_info(system, frame.id)
         on info == nil || info.platform_info.device_context == nil => return
         _ := SwapBuffers(info.platform_info.device_context)
+    }
+
+    test "Windows mouse preserves signed coordinates and releases captured buttons" {
+        system := FrameSystem.init()
+        defer system.done()
+        frame := Frame { width: 320 height: 240 ... }
+        system.apply(^frame)
+        info := frame_system_find_info(^system, frame.id)
+        assert info != nil
+        window := info.platform_info.window
+        _      := SendMessage(window, WM_MOUSEMOVE, 0, 12 | (14 << 16))
+
+        assert info.mouse.inside
+        first := info.events.count
+        _     := SendMessage(window, WM_LBUTTONDOWN, 0, 12 | (14 << 16))
+        _     := SendMessage(window, WM_MBUTTONDOWN, 0, 12 | (14 << 16))
+
+        assert GetCapture() == window
+        _ := SendMessage(window, WM_LBUTTONUP, 0, 0xfffe | (14 << 16))
+        assert GetCapture() == window
+        m := info.mouse
+        assert !m.inside && !m.left && m.middle && m.x == -2
+        on info.events[first] {
+            MousePress { button, x, y } => {
+                assert button == FrameMouseButton.Left && x == 12 && y == 14
+            }
+
+            else => {
+                assert no
+            }
+        }
+        _ := SendMessage(window, WM_KILLFOCUS, 0, 0)
+        assert GetCapture() != window && !info.mouse.middle
+        assert info.events[info.events.count - 1] == FrameEvent.FocusLost
+        _ := SendMessage(window, WM_MOUSEWHEEL, 60 << 16, 0)
+        on info.events[info.events.count - 1] {
+            MouseWheel { delta, x: _, y: _ } => {
+                assert delta == 0.5
+            }
+
+            else => {
+                assert no
+            }
+        }
     }
 
     test "Windows key repeats only produce character events" {

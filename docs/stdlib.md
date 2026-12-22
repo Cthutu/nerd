@@ -390,6 +390,22 @@ detached, closed, and invalid frames report explicit `FrameError` values.
 Holding a text-producing key repeats `Character` events. Space key presses and
 releases report `FrameScanCode.Space`.
 
+Drain each window's events with `FrameSystem.poll` until `FrameEvent.None`.
+Mouse coordinates are signed client pixels from the top left, before any
+graphics-layer scaling. Handle discrete actions in event order. For continuous
+controls, retain the latest position and held buttons in application state.
+An empty queue ends the input batch. Use elapsed time to schedule simulation.
+
+Poll `MousePress { button, x, y }` and `MouseRelease { button, x, y }` for
+individual transitions, including clicks completed between updates. Button
+values are `FrameMouseButton.Left`, `Middle` and `Right`. Motion reports
+`MouseMove { x, y }`, with `MouseEnter { x, y }` and `MouseLeave` at the
+boundary. A drag can continue outside the window. Lost capture or keyboard
+focus releases held buttons at the last known position. `FocusLost` lets a
+game pause. `MouseWheel { delta, x, y }` reports vertical scrolling in detents,
+positive upwards. Windows supports fractional detents. X11 reports one per
+wheel click.
+
 `Frame.resizable = no` asks the window manager to prevent user resizing.
 Fullscreen temporarily overrides the fixed windowed size; leaving fullscreen
 restores the saved windowed dimensions and their resize constraints. On Linux,

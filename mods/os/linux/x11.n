@@ -51,6 +51,18 @@ on "linux" {
 
     pub X_EVENT_KEY_PRESS        :: 2  -- Xlib `KeyPress` event type.
     pub X_EVENT_KEY_RELEASE      :: 3  -- Xlib `KeyRelease` event type.
+    pub X_EVENT_BUTTON_PRESS     :: 4
+    pub X_EVENT_BUTTON_RELEASE   :: 5
+    pub X_EVENT_MOTION_NOTIFY    :: 6
+    pub X_EVENT_ENTER_NOTIFY     :: 7
+    pub X_EVENT_LEAVE_NOTIFY     :: 8
+    pub X_EVENT_FOCUS_OUT        :: 10
+    pub X_BUTTON_PRESS_MASK      :: 0x00000004
+    pub X_BUTTON_RELEASE_MASK    :: 0x00000008
+    pub X_ENTER_WINDOW_MASK      :: 0x00000010
+    pub X_LEAVE_WINDOW_MASK      :: 0x00000020
+    pub X_POINTER_MOTION_MASK    :: 0x00000040
+    pub X_FOCUS_CHANGE_MASK      :: 0x00200000
     pub X_EVENT_KEYMAP_NOTIFY    :: 11  -- Keyboard state upon receiving focus.
     pub X_EVENT_CONFIGURE_NOTIFY :: 22  -- Xlib `ConfigureNotify` event type.
     pub X_EVENT_CLIENT_MESSAGE   :: 33  -- Xlib `ClientMessage` event type.
@@ -154,6 +166,26 @@ on "linux" {
         keycode     u32       -- Platform key scan code.
         same_screen XBool     -- Non-zero when root and event windows share a
         --     screen.
+    }
+
+    -- Motion and crossing events share this layout through x_root/y_root.
+    -- Only read state and button from actual button events.
+    pub XButtonEvent :: plex #c {
+        type        i32
+        serial      u64
+        send_event  XBool
+        display     XDisplay
+        window      XWindow
+        root        XWindow
+        subwindow   XWindow
+        time        u64
+        x           i32
+        y           i32
+        x_root      i32
+        y_root      i32
+        state       u32
+        button      u32
+        same_screen XBool
     }
 
     -- Physical key state delivered by X11 when the window receives focus.

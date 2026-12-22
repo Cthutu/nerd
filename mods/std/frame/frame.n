@@ -174,9 +174,26 @@ FrameInfo :: plex {
     -- The queue of events for a given window.  The event system will put events
     -- per window in their own queue so they can be polled separately
     events        [..]FrameEvent
+    mouse         FrameMouse
 
     -- Platform-specific information of the window
     platform_info PlatformFrameInfo
+}
+
+pub FrameMouseButton :: enum {
+    Left
+    Middle
+    Right
+}
+
+-- Last client position and held buttons for one window.
+FrameMouse :: plex {
+    x      i32
+    y      i32
+    inside bool
+    left   bool
+    middle bool
+    right  bool
 }
 
 -- Platform-agnostic events that can be sent from your OS to the application
@@ -207,6 +224,33 @@ pub FrameEvent :: enum {
     KeyRelease {
         scan_code FrameScanCode
     }
+
+    MouseEnter {
+        x i32
+        y i32
+    }
+    MouseLeave
+    MouseMove {
+        x i32
+        y i32
+    }
+    MousePress {
+        button FrameMouseButton
+        x      i32
+        y      i32
+    }
+    MouseRelease {
+        button FrameMouseButton
+        x      i32
+        y      i32
+    }
+    -- Vertical scroll in detents, positive upwards.
+    MouseWheel {
+        delta f64
+        x     i32
+        y     i32
+    }
+    FocusLost
 
     -- A character was entered through the platform keyboard layout.
     -- Character events also include keyboard auto-repeat.
@@ -454,10 +498,86 @@ impl FrameSystem {
 
 }
 
+frame_mouse_position :: fn (info: ^FrameInfo, x: i32, y: i32, inside: bool) {
+    info.mouse.x = x
+    info.mouse.y = y
+    on inside == info.mouse.inside => return
+    info.mouse.inside = inside
+    on inside => {
+        info.events.push(FrameEvent.MouseEnter { x y })
+    } else {
+        info.events.push(FrameEvent.MouseLeave)
+    }
+}
+
+frame_mouse_button :: fn (info   : ^FrameInfo,
+                          button : FrameMouseButton,
+                          down   : bool) {
+    m := ^info.mouse
+    held := on button {
+        Left    => ^m.left
+        Middle  => ^m.middle
+        Right   => ^m.right
+    }
+    on held^ == down => return
+    held^ = down
+    x := m.x
+    y := m.y
+
+    on down => {
+        info.events.push(FrameEvent.MousePress { button x y })
+    } else {
+        info.events.push(FrameEvent.MouseRelease { button x y })
+    }
+}
+
+frame_mouse_cancel :: fn (info: ^FrameInfo) {
+    frame_mouse_button(info, FrameMouseButton.Left, no)
+    frame_mouse_button(info, FrameMouseButton.Middle, no)
+    frame_mouse_button(info, FrameMouseButton.Right, no)
+}
+
 impl Frame {
 
     pub context :: fn (frame: ^Self) => frame_context_impl(frame)
 
+}
+
+test "mouse events are per window and quick clicks remain queued" {
+    system := FrameSystem.init()
+    defer system.done()
+    system.frames.push(FrameInfo { id: 1 ... })
+    system.frames.push(FrameInfo { id: 2 ... })
+    a    := Frame { system: ^system id: 1 ... }
+    b    := Frame { system: ^system id: 2 ... }
+    info := ^system.frames[0]
+
+    frame_mouse_position(info, 10, 20, yes)
+    frame_mouse_button(info, FrameMouseButton.Left, yes)
+    frame_mouse_button(info, FrameMouseButton.Left, yes)
+    assert system.poll(^b) == FrameEvent.None
+    frame_mouse_button(info, FrameMouseButton.Left, no)
+    assert !info.mouse.left
+    assert info.events.count == 3
+    _ := system.poll(^a)
+    on system.poll(^a) {
+        MousePress { button, x, y } => {
+            assert button == FrameMouseButton.Left && x == 10 && y == 20
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on system.poll(^a) {
+        MouseRelease { button, x, y } => {
+            assert button == FrameMouseButton.Left && x == 10 && y == 20
+        }
+
+        else => {
+            assert no
+        }
+    }
 }
 
 test "FrameSystem modifier helpers report combined and sided state" {
@@ -492,7 +612,7 @@ test "FrameSystem loop returns no after destroying final frame" {
     system := FrameSystem.init()
     defer system.done()
     platform_info : PlatformFrameInfo
-    system.frames.push(FrameInfo { id: 1 events: nil platform_info })
+    system.frames.push(FrameInfo { id: 1 events: nil platform_info ... })
 
     frame := Frame {
         id          : 1
@@ -559,7 +679,7 @@ test "Frame context reports invalid platform record" {
     system := FrameSystem.init()
     defer system.done()
     platform_info : PlatformFrameInfo
-    system.frames.push(FrameInfo { id: 1 events: nil platform_info })
+    system.frames.push(FrameInfo { id: 1 events: nil platform_info ... })
 
     frame := Frame {
         system      : ^system
@@ -588,7 +708,7 @@ test "FrameSystem done releases owned frame and event arrays" {
     events        : [..]FrameEvent
 
     events.push(FrameEvent.None)
-    system.frames.push(FrameInfo { id: 1 events platform_info })
+    system.frames.push(FrameInfo { id: 1 events platform_info ... })
     system.left_alt_down = yes
 
     system.done()

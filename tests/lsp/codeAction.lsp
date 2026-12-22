@@ -4025,7 +4025,7 @@ main :: fn () {
                     "character": 4
                   }
                 },
-                "newText": "\n        None => {\n        }\n\n        Closed => {\n        }\n\n        Resized { width: _, height: _ } => {\n        }\n\n        KeyPress { scan_code: _ } => {\n        }\n\n        KeyRelease { scan_code: _ } => {\n        }\n\n        Character { codepoint: _ } => {\n        }\n    "
+                "newText": "\n        None => {\n        }\n\n        Closed => {\n        }\n\n        Resized { width: _, height: _ } => {\n        }\n\n        KeyPress { scan_code: _ } => {\n        }\n\n        KeyRelease { scan_code: _ } => {\n        }\n\n        MouseEnter { x: _, y: _ } => {\n        }\n\n        MouseLeave => {\n        }\n\n        MouseMove { x: _, y: _ } => {\n        }\n\n        MousePress { button: _, x: _, y: _ } => {\n        }\n\n        MouseRelease { button: _, x: _, y: _ } => {\n        }\n\n        MouseWheel { delta: _, x: _, y: _ } => {\n        }\n\n        FocusLost => {\n        }\n\n        Character { codepoint: _ } => {\n        }\n    "
               }
             ]
           }
@@ -6234,7 +6234,7 @@ main :: fn () {
                     "character": 8
                   }
                 },
-                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
+                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            MouseEnter { x: _, y: _ } => {\n            }\n\n            MouseLeave => {\n            }\n\n            MouseMove { x: _, y: _ } => {\n            }\n\n            MousePress { button: _, x: _, y: _ } => {\n            }\n\n            MouseRelease { button: _, x: _, y: _ } => {\n            }\n\n            MouseWheel { delta: _, x: _, y: _ } => {\n            }\n\n            FocusLost => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
               }
             ]
           }
@@ -6263,7 +6263,7 @@ main :: fn () {
                     "character": 8
                   }
                 },
-                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
+                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            MouseEnter { x: _, y: _ } => {\n            }\n\n            MouseLeave => {\n            }\n\n            MouseMove { x: _, y: _ } => {\n            }\n\n            MousePress { button: _, x: _, y: _ } => {\n            }\n\n            MouseRelease { button: _, x: _, y: _ } => {\n            }\n\n            MouseWheel { delta: _, x: _, y: _ } => {\n            }\n\n            FocusLost => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
               }
             ]
           }
@@ -6292,7 +6292,7 @@ main :: fn () {
                     "character": 8
                   }
                 },
-                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
+                "newText": "\n            None => {\n            }\n\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            MouseEnter { x: _, y: _ } => {\n            }\n\n            MouseLeave => {\n            }\n\n            MouseMove { x: _, y: _ } => {\n            }\n\n            MousePress { button: _, x: _, y: _ } => {\n            }\n\n            MouseRelease { button: _, x: _, y: _ } => {\n            }\n\n            MouseWheel { delta: _, x: _, y: _ } => {\n            }\n\n            FocusLost => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
               }
             ]
           }
@@ -6402,7 +6402,7 @@ main :: fn () {
                     "character": 8
                   }
                 },
-                "newText": "\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
+                "newText": "\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            MouseEnter { x: _, y: _ } => {\n            }\n\n            MouseLeave => {\n            }\n\n            MouseMove { x: _, y: _ } => {\n            }\n\n            MousePress { button: _, x: _, y: _ } => {\n            }\n\n            MouseRelease { button: _, x: _, y: _ } => {\n            }\n\n            MouseWheel { delta: _, x: _, y: _ } => {\n            }\n\n            FocusLost => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
               }
             ]
           }
@@ -6439,7 +6439,7 @@ main :: fn () {
                     "character": 8
                   }
                 },
-                "newText": "\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
+                "newText": "\n            Closed => {\n            }\n\n            Resized { width: _, height: _ } => {\n            }\n\n            KeyPress { scan_code: _ } => {\n            }\n\n            KeyRelease { scan_code: _ } => {\n            }\n\n            MouseEnter { x: _, y: _ } => {\n            }\n\n            MouseLeave => {\n            }\n\n            MouseMove { x: _, y: _ } => {\n            }\n\n            MousePress { button: _, x: _, y: _ } => {\n            }\n\n            MouseRelease { button: _, x: _, y: _ } => {\n            }\n\n            MouseWheel { delta: _, x: _, y: _ } => {\n            }\n\n            FocusLost => {\n            }\n\n            Character { codepoint: _ } => {\n            }\n        "
               }
             ]
           }

@@ -3,6 +3,7 @@ use std.frame
 ffi "frame-peer" {
     mock_hints_flags           () -> i64
     mock_set_detectable_repeat (enabled: i32)
+    mock_queue_mouse           ()
     mock_queue_keyboard        ()
 }
 
@@ -60,6 +61,39 @@ main :: fn () {
     system.update(^frame)
     assert frame.width == 320
     assert frame.height == 240
+    system.close(^frame)
+    frame = Frame { width: 320 height: 240 ... }
+    system.apply(^frame)
+    mock_queue_mouse()
+    assert system.loop()
+    count_mouse := 0
+    for e := system.poll(^frame); e != FrameEvent.None; e = system.poll(^frame) {
+        on e {
+            MouseEnter { x, y } => {
+                assert count_mouse == 0 && x == 4 && y == 5
+            }
+
+            MousePress { button, x, y } => {
+                assert count_mouse == 1 && button == FrameMouseButton.Left && x == 6 && y == 7
+            }
+
+            MouseMove { x, y } => {
+                assert count_mouse == 2 && x == 8 && y == 9
+            }
+
+            MouseLeave => {
+                assert count_mouse == 3
+            }
+
+            MouseRelease { button, x, y } => {
+                assert count_mouse == 4 && button == FrameMouseButton.Left && x == -2 && y == 9
+            }
+
+            else => again
+        }
+        count_mouse += 1
+    }
+    assert count_mouse == 5
     system.close(^frame)
     for detectable in [0 .. 2] {
         mock_set_detectable_repeat(detectable)

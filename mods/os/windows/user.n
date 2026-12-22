@@ -72,17 +72,30 @@ on "windows" {
 
     pub PM_REMOVE :: 0x0001
 
-    pub WM_DESTROY       :: 0x0002
-    pub WM_CLOSE         :: 0x0010
-    pub WM_SIZE          :: 0x0005
-    pub WM_GETMINMAXINFO :: 0x0024
-    pub WM_NCHITTEST     :: 0x0084
-    pub WM_KEYDOWN       :: 0x0100
-    pub WM_KEYUP         :: 0x0101
-    pub WM_CHAR          :: 0x0102
-    pub WM_SYSKEYDOWN    :: 0x0104
-    pub WM_SYSKEYUP      :: 0x0105
-    pub WM_SYSCHAR       :: 0x0106
+    pub WM_DESTROY        :: 0x0002
+    pub WM_CLOSE          :: 0x0010
+    pub WM_SIZE           :: 0x0005
+    pub WM_GETMINMAXINFO  :: 0x0024
+    pub WM_NCHITTEST      :: 0x0084
+    pub WM_KILLFOCUS      :: 0x0008
+    pub WM_MOUSEMOVE      :: 0x0200
+    pub WM_LBUTTONDOWN    :: 0x0201
+    pub WM_LBUTTONUP      :: 0x0202
+    pub WM_RBUTTONDOWN    :: 0x0204
+    pub WM_RBUTTONUP      :: 0x0205
+    pub WM_MBUTTONDOWN    :: 0x0207
+    pub WM_MBUTTONUP      :: 0x0208
+    pub WM_MOUSEWHEEL     :: 0x020a
+    pub WM_CAPTURECHANGED :: 0x0215
+    pub WM_MOUSELEAVE     :: 0x02a3
+    pub TME_LEAVE         :: 2
+    pub WHEEL_DELTA       :: 120
+    pub WM_KEYDOWN        :: 0x0100
+    pub WM_KEYUP          :: 0x0101
+    pub WM_CHAR           :: 0x0102
+    pub WM_SYSKEYDOWN     :: 0x0104
+    pub WM_SYSKEYUP       :: 0x0105
+    pub WM_SYSCHAR        :: 0x0106
 
     pub SIZE_MINIMIZED :: 1
     pub SW_MINIMIZE    :: 6
@@ -116,6 +129,13 @@ on "windows" {
         top    LONG
         right  LONG
         bottom LONG
+    }
+
+    pub TRACKMOUSEEVENT :: plex #c {
+        cbSize      DWORD
+        dwFlags     DWORD
+        hwndTrack   HWND
+        dwHoverTime DWORD
     }
 
     pub POINT :: plex #c {
@@ -211,6 +231,12 @@ on "windows" {
     }
 
     ffi "user32" {
+        pub                     TrackMouseEvent    (event: ^TRACKMOUSEEVENT) -> BOOL
+        pub                     ScreenToClient     (window : HWND,
+                                                    point  : ^POINT) -> BOOL
+        pub                     SetCapture         (window: HWND) -> HWND
+        pub                     GetCapture         () -> HWND
+        pub                     ReleaseCapture     () -> BOOL
         c_MessageBox         :: MessageBoxA        (hWnd      : HWND,
                                                     lpText    : ^u8,
                                                     lpCaption : ^u8,
