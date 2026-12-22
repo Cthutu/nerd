@@ -12549,11 +12549,8 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                 string count      = llvm_temp(ctx);
                 string data_slot  = llvm_temp(ctx);
                 string count_slot = llvm_temp(ctx);
-                sb_format(ctx->sb,
-                          "  " STRINGP " = alloca ptr\n"
-                          "  " STRINGP " = alloca i64\n",
-                          STRINGV(data_slot),
-                          STRINGV(count_slot));
+                llvm_emit_alloca(ctx, data_slot, s("ptr"));
+                llvm_emit_alloca(ctx, count_slot, s("i64"));
 
                 string is_null = llvm_temp(ctx);
                 sb_format(ctx->sb,

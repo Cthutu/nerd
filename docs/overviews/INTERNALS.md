@@ -190,6 +190,10 @@ Guard-return alignment only groups plain boolean guards. Extraction guards
 with explicit binders stay with the general `on` emitter, which preserves
 bracketed payload bindings when collapsing single-return blocks.
 
+LLVM dynamic-array slicing uses function-entry slots for the data pointer
+and count. Each evaluation refreshes both values, including the empty-array
+case, without growing the stack across loop iterations.
+
 LLVM and C pattern binders for void optional/result success payloads retain
 their semantic binding without allocating or storing a payload. Debug
 materialisation must not introduce `alloca void`, and generated C must not refer
