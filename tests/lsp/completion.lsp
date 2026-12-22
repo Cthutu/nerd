@@ -4919,11 +4919,19 @@ main :: fn () {}
         "kind": 9
       },
       {
+        "label": "pulse",
+        "kind": 9
+      },
+      {
         "label": "socket",
         "kind": 9
       },
       {
         "label": "thread",
+        "kind": 9
+      },
+      {
+        "label": "wasapi",
         "kind": 9
       },
       {
