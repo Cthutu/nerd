@@ -110,6 +110,8 @@ the field access itself is part of the current diagnostic.
 
 Definition jumps resolve through semantic declaration indices and then convert
 the binding token span back into an LSP range.
+Go to Definition on the prefix `^` in `Handle :: ^Handle_T` or a pointer
+annotation follows the named operand, just like selecting `Handle_T` itself.
 When semantic binding data is not available, definition falls back to the parsed
 source and can still resolve unqualified public declarations imported through
 `use`, including standard-library declarations, by reading the imported module's

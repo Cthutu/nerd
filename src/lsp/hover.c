@@ -6072,6 +6072,26 @@ void lsp_handle_definition(LspState* state, const LspMessage* message)
         return;
     }
 
+    // Pointer aliases parse as prefix expressions, annotations as types.
+    // Follow their named operand, never a postfix dereference.
+    if (token->kind == TK_Caret) {
+        const Ast* ast = &doc->front_end.ast;
+        for (u32 i = 0; i < array_count(ast->nodes); ++i) {
+            const AstNode* node = &ast->nodes[i];
+            if (node->token_index != token_index ||
+                (node->kind != AK_TypePointer && node->kind != AK_AddressOf)) {
+                continue;
+            }
+            const AstNode* target = &ast->nodes[node->a];
+            if (target->kind == AK_SymbolRef || target->kind == AK_Field) {
+                token_index = target->token_index;
+                token       = &doc->front_end.lexer.tokens[token_index];
+                offset      = token->offset;
+            }
+            break;
+        }
+    }
+
     if (token->kind != TK_Symbol) {
         lsp_cancel(response, message->arena);
         return;

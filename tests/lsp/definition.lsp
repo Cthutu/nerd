@@ -1,3 +1,191 @@
+pub Handle_T :: plex #c {
+}
+pub Handle :: ^Handle_T
+read :: fn (p: ^Handle) => p^
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "textDocument/definition",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 2,
+        "character": 14
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "textDocument/definition",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 2,
+        "character": 15
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "textDocument/definition",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 3,
+        "character": 15
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "method": "textDocument/definition",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 3,
+        "character": 28
+      }
+    }
+  }
+]
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "serverInfo": {
+        "name": "Nerd LSP",
+        "version": "0.1.0"
+      },
+      "capabilities": {
+        "textDocumentSync": {
+          "openClose": true,
+          "change": 2
+        },
+        "hoverProvider": true,
+        "definitionProvider": true,
+        "documentSymbolProvider": true,
+        "completionProvider": {
+          "triggerCharacters": [
+            ".",
+            "{"
+          ],
+          "resolveProvider": false
+        },
+        "signatureHelpProvider": {
+          "triggerCharacters": [
+            "(",
+            ","
+          ],
+          "retriggerCharacters": [
+            ",",
+            "\n"
+          ]
+        },
+        "semanticTokensProvider": {
+          "legend": {
+            "tokenTypes": [
+              "variable",
+              "function",
+              "keyword",
+              "number",
+              "operator",
+              "string"
+            ],
+            "tokenModifiers": [
+              "unnecessary"
+            ]
+          },
+          "full": true
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+      "uri": "file:///test.n",
+      "diagnostics": []
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "uri": "file:///test.n",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 4
+        },
+        "end": {
+          "line": 0,
+          "character": 12
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+      "uri": "file:///test.n",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 4
+        },
+        "end": {
+          "line": 0,
+          "character": 12
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "result": {
+      "uri": "file:///test.n",
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 4
+        },
+        "end": {
+          "line": 2,
+          "character": 10
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "result": null
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 999,
+    "result": null
+  }
+]
+¬
 answer :: 42
 
 main :: fn () => answer
