@@ -118,6 +118,14 @@ address alone does not establish that its storage is still valid or has the
 right type. Do not dereference a nil pointer. Branching to handle a missing
 pointer will be covered in a later chapter.
 
+## Opaque foreign handles
+
+An empty `plex #c {}` declaration can name an opaque foreign object. Separate
+declarations remain distinct types even though neither exposes fields, so their
+pointer handles do not implicitly convert to one another or share trait methods.
+An ordinary type alias keeps the same identity. Keep these handles as pointers;
+the placeholder does not describe storage that user code may dereference.
+
 ## Why pointers are compared with `nil`
 
 Pointers have no truthiness. Unlike C, `!pointer`, `on pointer => ...` and

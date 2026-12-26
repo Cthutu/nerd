@@ -254,7 +254,8 @@ typedef struct {
 } SemaEqualityMethod;
 
 // Source-to-destination record mappings also break pointer cycles during
-// import.
+// import. Opaque declarations keep a self-mapping to retain their origin when
+// an analysis result is moved into the final program.
 typedef struct {
     const void* source;
     u32         source_type;

@@ -331,6 +331,12 @@ Plex annotations are written after `plex` and before the field body. The parser
 recognises `#c` and `#packed`; `#packed` also implies the C-layout flag. These
 annotations are not accepted on `union` or `enum`.
 
+An empty C-layout plex is an opaque record identity: each declaration is distinct
+even though its field layout is empty. Aliases, imports and re-exports preserve
+that identity. Pointers to different opaque records therefore remain different
+types, including for trait/method selection. Nonempty records retain their
+existing structural canonicalisation.
+
 Unannotated plexes store fields in descending alignment order to reduce padding;
 fields with equal alignment retain declaration order. A bit-field storage block
 and each direct `use` subobject move as indivisible units. This changes storage

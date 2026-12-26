@@ -1,0 +1,6 @@
+pub InstanceTag :: plex #c {}
+pub Instance :: ^InstanceTag
+
+pub impl Display for Instance {
+    show :: fn (_self: ^Self) => "other instance"
+}

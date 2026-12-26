@@ -218,6 +218,14 @@ This keeps type equality cheap:
 - equal rows share one canonical index
 - side tables can compare type indices directly in many cases
 
+Empty C-layout plex declarations are the opaque-record exception to structural
+interning. They reserve separate semantic rows, reuse the declaration's cached
+type on repeated resolution, and remain unchanged during materialisation. Imports
+retain the defining module/type identity through re-exports and round trips, so
+distinct foreign handle pointer types cannot accidentally share a trait method.
+The C backend carries that defining identity into its type keys and cross-module
+type comparisons instead of collapsing opaque records by their empty C layout.
+
 ## Declaration And Node Tables
 
 `Sema` stores several related tables:

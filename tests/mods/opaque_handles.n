@@ -1,0 +1,17 @@
+pub InstanceTag :: plex #c {}
+pub DeviceTag :: plex #c {}
+pub Instance :: ^InstanceTag
+pub Device :: ^DeviceTag
+
+pub impl Display for Device {
+    show :: fn (_self: ^Self) => "device"
+}
+
+pub identity :: fn (value: Instance) -> Instance {
+    return value
+}
+
+pub describe :: fn [T] (value: T) -> string
+where T: Display {
+    return value.show()
+}

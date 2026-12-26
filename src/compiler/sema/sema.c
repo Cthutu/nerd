@@ -131,6 +131,7 @@ internal u32  sema_ast_enclosing_function_start_node(const Ast* ast,
                                                      u32        node_index);
 internal bool
 sema_type_matches(const Sema* sema, u32 expected_type, u32 actual_type);
+internal const void*        sema_type_source_identity(const Sema* sema);
 internal const AstCastInfo* sema_cast_info(const Ast* ast, const AstNode* node);
 internal ErrorSpan sema_node_span(const Lexer* lexer, const AstNode* node);
 internal ErrorSpan sema_token_span(const Lexer* lexer, u32 token_index);
@@ -511,7 +512,11 @@ internal u32 sema_add_record_type_raw(Sema*              sema,
                                       const SemaPlexUse* uses,
                                       u32                use_count)
 {
-    for (u32 i = 0; i < array_count(sema->types); ++i) {
+    // Empty C records name opaque foreign objects. Equal layouts must not
+    // make pointers to unrelated objects share methods or accept each other.
+    bool opaque = kind == STK_Plex && field_count == 0 && use_count == 0 &&
+                  (flags & STF_PlexC);
+    for (u32 i = 0; !opaque && i < array_count(sema->types); ++i) {
         const SemaType* existing = &sema->types[i];
         if (existing->kind != kind || existing->param_count != field_count ||
             existing->flags != flags || existing->plex_use_count != use_count) {
@@ -576,16 +581,16 @@ internal u32 sema_add_record_type_raw(Sema*              sema,
     for (u32 i = 0; i < use_count; ++i) {
         array_push(sema->plex_uses, uses[i]);
     }
-    return sema_add_type(sema,
-                         (SemaType){
-                             .kind             = kind,
-                             .param_count      = (u16)field_count,
-                             .flags            = flags,
-                             .first_param_type = first_field,
-                             .return_type      = sema_no_type(),
-                             .first_plex_use   = first_use,
-                             .plex_use_count   = (u16)use_count,
-                         });
+    SemaType type = {
+        .kind             = kind,
+        .param_count      = (u16)field_count,
+        .flags            = flags,
+        .first_param_type = first_field,
+        .return_type      = sema_no_type(),
+        .first_plex_use   = first_use,
+        .plex_use_count   = (u16)use_count,
+    };
+    return opaque ? sema_reserve_type(sema, type) : sema_add_type(sema, type);
 }
 
 internal u32 sema_unsigned_integer_bits(const Sema* sema, u32 type_index)
@@ -608,15 +613,48 @@ internal u32 sema_unsigned_integer_bits(const Sema* sema, u32 type_index)
     }
 }
 
+internal void sema_keep_opaque_origin(Sema* sema, u32 type_index)
+{
+    for (u32 i = 0; i < array_count(sema->imported_records); ++i) {
+        if (sema->imported_records[i].complete &&
+            sema->imported_records[i].destination_type == type_index) {
+            return;
+        }
+    }
+    array_push(sema->imported_records,
+               ((SemaImportedRecord){
+                   .source           = sema_type_source_identity(sema),
+                   .source_type      = type_index,
+                   .destination_type = type_index,
+                   .name_symbol      = U32_MAX,
+                   .complete         = true,
+               }));
+}
+
 internal bool sema_add_plex_type(const Lexer*        lexer,
                                  const Ast*          ast,
                                  Sema*               sema,
+                                 u32                 node_index,
                                  const AstPlexField* fields,
                                  Array(u32) field_types,
                                  u32  field_count,
                                  u32  flags,
                                  u32* out_type_index)
 {
+    bool opaque =
+        field_count == 0 && (flags & STF_PlexC) && !(flags & APTF_Union);
+    if (opaque) {
+        u32 prior = sema->node_type_indices[node_index];
+        if (prior < array_count(sema->types) &&
+            sema->types[prior].kind == STK_Plex &&
+            sema->types[prior].param_count == 0 &&
+            sema->types[prior].plex_use_count == 0 &&
+            (sema->types[prior].flags & STF_PlexC)) {
+            sema_keep_opaque_origin(sema, prior);
+            *out_type_index = prior;
+            return true;
+        }
+    }
     Array(u32) field_symbols     = NULL;
     Array(u32) flattened_types   = NULL;
     Array(u8) bit_widths         = NULL;
@@ -844,6 +882,11 @@ internal bool sema_add_plex_type(const Lexer*        lexer,
     array_free(bit_storage_types);
     array_free(uses);
     *out_type_index = type_index;
+    if (opaque) {
+        sema->node_type_indices[node_index] = type_index;
+        // Retain the origin when the analysis result is published/moved.
+        sema_keep_opaque_origin(sema, type_index);
+    }
     return true;
 }
 
@@ -1221,13 +1264,35 @@ u32 sema_import_type(Lexer*       dst_lexer,
     case STK_Plex:
     case STK_Union:
         {
+            const void* record_source = sema_type_source_identity(src_sema);
+            u32         record_source_type = src_type_index;
+            if (src_type->kind == STK_Plex && src_type->param_count == 0 &&
+                src_type->plex_use_count == 0 &&
+                (src_type->flags & STF_PlexC)) {
+                // Retain the original declaration when a handle is re-exported
+                // or imported back into its defining module for method lookup.
+                for (u32 i = 0; i < array_count(src_sema->imported_records);
+                     ++i) {
+                    const SemaImportedRecord* record =
+                        &src_sema->imported_records[i];
+                    if (record->complete &&
+                        record->destination_type == src_type_index) {
+                        record_source      = record->source;
+                        record_source_type = record->source_type;
+                        break;
+                    }
+                }
+                if (record_source == sema_type_source_identity(dst_sema)) {
+                    return record_source_type;
+                }
+            }
             // Reserve only when a record is encountered again before its
             // fields finish importing. A pointer cycle then refers to this
             // stable index rather than recursively importing the same record.
             for (u32 i = 0; i < array_count(dst_sema->imported_records); ++i) {
                 SemaImportedRecord* record = &dst_sema->imported_records[i];
-                if (record->source != sema_type_source_identity(src_sema) ||
-                    record->source_type != src_type_index) {
+                if (record->source != record_source ||
+                    record->source_type != record_source_type) {
                     continue;
                 }
                 if (!record->complete &&
@@ -1249,8 +1314,8 @@ u32 sema_import_type(Lexer*       dst_lexer,
             }
             array_push(dst_sema->imported_records,
                        ((SemaImportedRecord){
-                           .source      = sema_type_source_identity(src_sema),
-                           .source_type = src_type_index,
+                           .source           = record_source,
+                           .source_type      = record_source_type,
                            .destination_type = sema_no_type(),
                            .name_symbol      = name_symbol,
                        }));
@@ -1575,6 +1640,10 @@ u32 sema_materialise_type(const Sema* sema, u32 type_index)
         Array(bool) bit_starts       = NULL;
         Array(u32) bit_storage_types = NULL;
         SemaType record              = sema->types[type_index];
+        if (record.kind == STK_Plex && record.param_count == 0 &&
+            record.plex_use_count == 0 && (record.flags & STF_PlexC)) {
+            return type_index;
+        }
         for (u32 i = 0; i < record.param_count; ++i) {
             array_push(
                 field_types,
@@ -6145,6 +6214,7 @@ internal bool sema_try_classify_type_node(const Lexer* lexer,
             if (!sema_add_plex_type(lexer,
                                     ast,
                                     sema,
+                                    node_index,
                                     &ast->plex_fields[plex->first_field],
                                     field_types,
                                     plex->field_count,
@@ -6366,6 +6436,10 @@ internal bool sema_try_classify_type_alias(const Lexer* lexer,
                 .return_type      = sema_no_type(),
             });
         decl->type_index = reserved_type;
+        if (plex->field_count == 0 && (plex->flags & STF_PlexC) &&
+            !(plex->flags & APTF_Union)) {
+            sema->node_type_indices[value_node_index] = reserved_type;
+        }
     }
 
     alias_states[decl_index] = SEMA_ALIAS_RESOLVING;
@@ -13204,6 +13278,7 @@ internal bool sema_resolve_type_node_ex(const Lexer*         lexer,
             if (!sema_add_plex_type(lexer,
                                     ast,
                                     sema,
+                                    node_index,
                                     &ast->plex_fields[plex->first_field],
                                     field_types,
                                     plex->field_count,
@@ -20109,6 +20184,10 @@ internal bool sema_infer_local_binding_type(const Lexer* lexer,
                 .return_type      = sema_no_type(),
             });
         local->type_index = reserved_type;
+        if (plex->field_count == 0 && (plex->flags & STF_PlexC) &&
+            !(plex->flags & APTF_Union)) {
+            sema->node_type_indices[value_candidate] = reserved_type;
+        }
     }
 
     if (local->type_node_index != sema_no_type() &&

@@ -165,6 +165,22 @@ internal void cgen_error(CGen* c, cstr what, u32 index)
     }
     c->failed = true;
 }
+typedef struct {
+    const void* source;
+    u32         type;
+} CGenOpaqueOrigin;
+
+internal CGenOpaqueOrigin cgen_opaque_origin(const Sema* sema, u32 type)
+{
+    for (u32 i = 0; i < array_count(sema->imported_records); ++i) {
+        const SemaImportedRecord* record = &sema->imported_records[i];
+        if (record->complete && record->destination_type == type) {
+            return (CGenOpaqueOrigin){record->source, record->source_type};
+        }
+    }
+    return (CGenOpaqueOrigin){sema, type};
+}
+
 internal u32 cgen_canonical(CGen* c, u32 t)
 {
     if (t >= array_count(cgen_sema(c)->types)) {
@@ -186,6 +202,11 @@ internal u32 cgen_canonical(CGen* c, u32 t)
               st->kind,
               (u32)(st->flags & ~STF_CString),
               st->kind == STK_Array ? st->return_type : st->param_count);
+    if (st->kind == STK_Plex && st->param_count == 0 &&
+        st->plex_use_count == 0 && (st->flags & STF_PlexC)) {
+        CGenOpaqueOrigin origin = cgen_opaque_origin(cgen_sema(c), t);
+        sb_format(&key, "opaque%p/%u:", origin.source, origin.type);
+    }
     switch (st->kind) {
     case STK_Array:
     case STK_Atomic:
@@ -1563,6 +1584,12 @@ cgen_same_type(CGen* c, u32 am, u32 a, u32 bm, u32 b, const CGenTypePair* trail)
     if (at->kind != bt->kind || at->flags != bt->flags ||
         at->param_count != bt->param_count) {
         return false;
+    }
+    if (at->kind == STK_Plex && at->param_count == 0 &&
+        at->plex_use_count == 0 && (at->flags & STF_PlexC)) {
+        CGenOpaqueOrigin ao = cgen_opaque_origin(&af->sema, a);
+        CGenOpaqueOrigin bo = cgen_opaque_origin(&bf->sema, b);
+        return ao.source == bo.source && ao.type == bo.type;
     }
     // A repeated pair closes a recursive type comparison. Rewalking the
     // cycle to a depth cap expands branching records exponentially.
