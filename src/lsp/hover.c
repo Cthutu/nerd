@@ -4387,6 +4387,23 @@ internal bool lsp_field_receiver_is_arena(const LspDocument* doc,
 }
 
 //------------------------------------------------------------------------------
+// An unresolved callee can stop inference before its arguments are typed.
+// The receiver may still be bound to a local with a known type.
+
+internal bool lsp_field_receiver_type(const Sema* sema, u32 node, u32* type)
+{
+    if (lsp_sema_node_type(sema, node, type)) {
+        return true;
+    }
+    u32 local = sema_no_local();
+    if (!lsp_sema_node_local(sema, node, &local)) {
+        return false;
+    }
+    *type = sema->locals[local].type_index;
+    return *type != sema_no_type();
+}
+
+//------------------------------------------------------------------------------
 // Return a hover summary for one plex/union field access.
 
 internal string lsp_field_hover_text(const LspDocument* doc,
@@ -4532,7 +4549,8 @@ internal string lsp_field_hover_text(const LspDocument* doc,
     }
 
     u32 target_type = sema_no_type();
-    if (!lsp_sema_node_type(&doc->front_end.sema, field->a, &target_type)) {
+    if (!lsp_field_receiver_type(
+            &doc->front_end.sema, field->a, &target_type)) {
         return lsp_ast_field_hover_text(doc, arena, field_node_index);
     }
 
@@ -5080,7 +5098,8 @@ internal JsonValue* lsp_field_location(const LspDocument* doc,
     }
 
     u32 target_type = sema_no_type();
-    if (!lsp_sema_node_type(&doc->front_end.sema, field->a, &target_type)) {
+    if (!lsp_field_receiver_type(
+            &doc->front_end.sema, field->a, &target_type)) {
         return lsp_ast_field_location(doc, arena, uri, field_node_index);
     }
 
@@ -5185,35 +5204,39 @@ internal bool lsp_get_request_context(LspState*           state,
     }
 
     *out_uri           = json_string(uri_value);
+    u32           line = (u32)json_integer(line_value);
+    u32           col  = (u32)json_integer(col_value);
     LspSyntaxView view = {0};
     if (!lsp_syntax_view(state, *out_uri, &view)) {
+        LspSourceView source = {0};
+        if (lsp_source_view(state, *out_uri, &source) &&
+            lex_utf16_to_offset(
+                (NerdSource){.source = source.source}, line, col, out_offset)) {
+            *out_doc = source.doc;
+        }
+        return false;
+    }
+    if (!lex_utf16_to_offset(
+            (NerdSource){.source = view.doc->source}, line, col, out_offset)) {
         return false;
     }
     *out_doc            = view.doc;
-
-    u32 line            = (u32)json_integer(line_value);
-    u32 col             = (u32)json_integer(col_value);
-
     usize visible_start = 0;
-    if (lsp_document_visible_start(*out_doc, &visible_start) &&
-        !string_eq(view.lexer->source.source, (*out_doc)->source)) {
-        NerdSource visible_source = {
-            .source      = (*out_doc)->source,
-            .source_path = view.lexer->source.source_path,
-        };
-        usize visible_offset = 0;
-        if (!lex_utf16_to_offset(visible_source, line, col, &visible_offset)) {
-            return false;
-        }
-        *out_offset = visible_start + visible_offset;
-    } else if (!lex_utf16_to_offset(
-                   view.lexer->source, line, col, out_offset)) {
+    bool  stale = view.doc->unchanged_prefix < view.doc->source.count ||
+                  view.doc->unchanged_prefix < view.doc->analysed_source.count;
+    if (stale &&
+        (*out_offset >= view.doc->unchanged_prefix ||
+         !string_eq(view.lexer->source.source, view.doc->analysed_source))) {
         return false;
+    }
+    if (!stale && lsp_document_visible_start(view.doc, &visible_start)) {
+        *out_offset += visible_start;
     }
 
     u32    token_end = 0;
     Token* token     = lex_find(view.lexer, *out_offset, &token_end);
-    if (!token) {
+    if (!token || (stale && lex_token_end_offset(view.lexer, token) >=
+                                view.doc->unchanged_prefix)) {
         return false;
     }
 
@@ -5573,10 +5596,10 @@ internal void lsp_append_document_symbol_node(Arena*             arena,
 // Respond to hover requests with semantic information about the token under the
 // cursor.
 
-internal string lsp_partial_symbol_hover_text(const LspDocument* doc,
-                                              Arena*             arena,
-                                              string             uri,
-                                              usize              offset)
+internal string lsp_partial_symbol_hover_text(string source,
+                                              Arena* arena,
+                                              string uri,
+                                              usize  offset)
 {
     ErrorRenderMode previous_mode = error_system_mode();
     bool            previous_emit = error_system_should_emit_output();
@@ -5592,11 +5615,10 @@ internal string lsp_partial_symbol_hover_text(const LspDocument* doc,
         .keep_decl_error_results = true,
     };
     ProgramInfo program = {0};
-    (void)front_end_program(
-        (NerdSource){.source = doc->source, .source_path = uri},
-        &options,
-        NULL,
-        &program);
+    (void)front_end_program((NerdSource){.source = source, .source_path = uri},
+                            &options,
+                            NULL,
+                            &program);
     error_system_set_mode(previous_mode);
     error_system_set_emit_output(previous_emit);
 
@@ -5608,7 +5630,7 @@ internal string lsp_partial_symbol_hover_text(const LspDocument* doc,
         }
 
         LspDocument partial_doc = {
-            .source    = doc->source,
+            .source    = source,
             .front_end = program.modules[program.root_module_index].front_end,
             .program   = program,
         };
@@ -5642,6 +5664,28 @@ internal string lsp_partial_symbol_hover_text(const LspDocument* doc,
     return hover;
 }
 
+// Probe an unfinished call inside interpolation without changing the buffer.
+internal string lsp_unfinished_call_hover(string source,
+                                          Arena* arena,
+                                          string uri,
+                                          usize  offset)
+{
+    usize end = offset;
+    while (end < source.count && source.data[end] != '\n' &&
+           source.data[end] != '}') {
+        ++end;
+    }
+    if (end == source.count || source.data[end] != '}') {
+        return s("");
+    }
+    string repaired = string_format(
+        arena,
+        STRINGP ")" STRINGP,
+        STRINGV(string_from(source.data, end)),
+        STRINGV(string_from(source.data + end, source.count - end)));
+    return lsp_partial_symbol_hover_text(repaired, arena, uri, offset);
+}
+
 void lsp_handle_hover(LspState* state, const LspMessage* message)
 {
     JsonValue*         response    = lsp_prepare_response(message);
@@ -5653,6 +5697,16 @@ void lsp_handle_hover(LspState* state, const LspMessage* message)
 
     if (!lsp_get_request_context(
             state, message, &doc, &uri, &offset, &token_index, &token)) {
+        if (doc && (!doc->syntax_ready ||
+                    !string_eq(doc->source, doc->analysed_source))) {
+            string hover = lsp_unfinished_call_hover(
+                doc->source, message->arena, uri, offset);
+            if (hover.count) {
+                lsp_set_markdown_hover(response, message->arena, hover);
+                lsp_send_response(message->arena, response);
+                return;
+            }
+        }
         lsp_cancel(response, message->arena);
         return;
     }
@@ -5865,8 +5919,8 @@ void lsp_handle_hover(LspState* state, const LspMessage* message)
                 break;
             }
 
-            string partial_hover =
-                lsp_partial_symbol_hover_text(doc, message->arena, uri, offset);
+            string partial_hover = lsp_partial_symbol_hover_text(
+                doc->source, message->arena, uri, offset);
             if (partial_hover.count != 0) {
                 lsp_set_markdown_hover(response, message->arena, partial_hover);
                 break;

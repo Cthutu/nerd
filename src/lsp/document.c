@@ -519,6 +519,7 @@ internal void lsp_document_reset_runtime(LspDocument* doc)
     program_info_done(&doc->program);
     arena_done(&doc->arena);
     doc->program             = (ProgramInfo){0};
+    doc->analysed_source     = (string){0};
     doc->front_end           = (FrontEndState){0};
     doc->analysis_ok         = false;
     doc->tokens_ready        = false;
@@ -578,9 +579,13 @@ internal bool lsp_stage_document(LspState*    state,
     staged->sema_partial        = false;
     staged->sema_complete       = false;
     staged->cst_ready           = false;
-    staged->source              = content;
+    // A failed edit can leave this tree in use after source_arena is reset.
+    u8* snapshot                = arena_alloc(&staged->arena, content.count);
+    memcpy(snapshot, content.data, content.count);
+    content        = string_from(snapshot, content.count);
+    staged->source = content;
 
-    u8* uri_copy                = arena_alloc(&staged->arena, uri.count);
+    u8* uri_copy   = arena_alloc(&staged->arena, uri.count);
     memcpy(uri_copy, uri.data, uri.count);
     string stable_uri = {.data = uri_copy, .count = uri.count};
 
@@ -668,14 +673,23 @@ lsp_analyse_document(LspState* state, LspDocument* doc, string uri)
     LspDocument staged        = {0};
     if (!lsp_stage_document(state, &staged, uri, doc->source)) {
         lsp_document_reset_runtime(&staged);
+        doc->unchanged_prefix = 0;
+        while (doc->unchanged_prefix < doc->source.count &&
+               doc->unchanged_prefix < doc->analysed_source.count &&
+               doc->source.data[doc->unchanged_prefix] ==
+                   doc->analysed_source.data[doc->unchanged_prefix]) {
+            ++doc->unchanged_prefix;
+        }
         compiler_memory_profile_end(
             COMPILER_STAGE_LSP, COMPILER_PHASE_LSP_ANALYSE, memory_before);
         return false;
     }
 
     lsp_document_reset_runtime(doc);
-    doc->arena   = staged.arena;
-    doc->program = staged.program;
+    doc->arena            = staged.arena;
+    doc->analysed_source  = staged.source;
+    doc->unchanged_prefix = staged.source.count;
+    doc->program          = staged.program;
     for (u32 i = 0; i < array_count(doc->program.modules); ++i) {
         doc->program.modules[i].front_end.sema.program = &doc->program;
     }

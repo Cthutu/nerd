@@ -84,6 +84,11 @@ internal bool lsp_rename_document_visible_start(const LspDocument* doc,
                                                 usize*             out_start)
 {
     string analysed = doc->front_end.lexer.source.source;
+    if (doc->analysed_source.data &&
+        string_eq(analysed, doc->analysed_source)) {
+        *out_start = 0;
+        return true;
+    }
     if (string_eq(analysed, doc->source)) {
         *out_start = 0;
         return true;
@@ -162,6 +167,10 @@ internal bool lsp_rename_token_is_visible(const LspDocument* doc,
     usize start = 0;
     usize end   = 0;
     lsp_rename_token_offsets(&doc->front_end.lexer, token_index, &start, &end);
+    if (doc->analysed_source.data && end >= doc->unchanged_prefix &&
+        !string_eq(doc->analysed_source, doc->source)) {
+        return false;
+    }
     usize visible_start = 0;
     return lsp_rename_document_visible_start(doc, &visible_start) &&
            start >= visible_start && end >= visible_start &&

@@ -20,10 +20,12 @@ typedef struct LspMessage {
 } LspMessage;
 
 typedef struct {
-    Arena         source_arena;   // Arena for the current editor buffer
-    Arena         arena;          // Arena for analysis data
-    string        source;         // Current editor document source
-    ProgramInfo   program;        // Program analysis for the current document
+    Arena         source_arena;     // Arena for the current editor buffer
+    Arena         arena;            // Arena for analysis data
+    string        source;           // Current editor document source
+    string        analysed_source;  // Buffer retained by the last syntax tree
+    usize         unchanged_prefix; // Bytes shared with the current buffer
+    ProgramInfo   program;          // Program analysis for the current document
     FrontEndState front_end;      // Compiler front-end results for the document
     Cst           cst;            // Concrete syntax tree for editor tooling
     bool          analysis_ok;    // Whether front-end analysis succeeded

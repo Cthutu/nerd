@@ -47,6 +47,12 @@ is already open in the editor and uses the open buffer text before falling back
 to the file on disk. This keeps diagnostics and quick fixes responsive when one
 open module starts exporting a type that another open module already imports.
 
+If an edit fails to parse, the last syntax tree retains its own source snapshot.
+Hover and definition can reuse tokens in the unchanged prefix, but not a symbol
+from an older line at the same cursor position. For an unfinished call in an
+interpolation, hover can try a closing parenthesis before the closing brace
+without changing the buffer or its diagnostics.
+
 `didClose` clears the stored document and publishes an empty diagnostic set.
 
 Incremental edit positions use UTF-16 code units and are converted to UTF-8 byte
@@ -103,7 +109,9 @@ Enum payload-field hover uses the same enum-expression type recovery as branch
 generation. Fields such as `KeyPress { scan_code: _ }` retain their declared types
 even when an earlier error prevents analysis from reaching the `on` statement.
 
-For field access hover and definition, the server falls back to AST type
+For field access hover and definition, the server uses the bound local's type
+if an unresolved call prevents its arguments from being typed. This works for
+imported records even inside string interpolation. It falls back to AST type
 annotations when semantic analysis stops before attaching receiver type data.
 This keeps `param.field` useful while code is mid-edit, including cases where
 the field access itself is part of the current diagnostic.

@@ -1,3 +1,352 @@
+use test.lsp_types
+main :: fn () {
+    device : i32 = 0
+    properties : Point
+    _ := properties.y +                   device
+}
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/hover",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 4,
+        "character": 42
+      }
+    },
+    "id": 2
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "use test.lsp_types\nmain :: fn () {\n    device : i32 = 0\n    properties : Point\n    prn($\"Device found: {c_str(properties.x.as(cstr)}\")\n}"
+        }
+      ]
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/hover",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 4,
+        "character": 42
+      }
+    },
+    "id": 4
+  }
+]
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "serverInfo": {
+        "name": "Nerd LSP",
+        "version": "0.1.0"
+      },
+      "capabilities": {
+        "textDocumentSync": {
+          "openClose": true,
+          "change": 2
+        },
+        "hoverProvider": true,
+        "definitionProvider": true,
+        "documentSymbolProvider": true,
+        "completionProvider": {
+          "triggerCharacters": [
+            ".",
+            "{"
+          ],
+          "resolveProvider": false
+        },
+        "signatureHelpProvider": {
+          "triggerCharacters": [
+            "(",
+            ","
+          ],
+          "retriggerCharacters": [
+            ",",
+            "\n"
+          ]
+        },
+        "semanticTokensProvider": {
+          "legend": {
+            "tokenTypes": [
+              "variable",
+              "function",
+              "keyword",
+              "number",
+              "operator",
+              "string"
+            ],
+            "tokenModifiers": [
+              "unnecessary"
+            ]
+          },
+          "full": true
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+      "uri": "file:///test.n",
+      "diagnostics": []
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "contents": {
+        "kind": "markdown",
+        "value": "```nerd\ndevice\n```\n\n- Kind: local variable\n- Type: `i32`"
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+      "uri": "file:///test.n",
+      "diagnostics": [
+        {
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 52
+            },
+            "end": {
+              "line": 4,
+              "character": 53
+            }
+          },
+          "severity": 1,
+          "source": "nerd",
+          "message": "Expected RightParen `)` but found RightBrace `}`",
+          "relatedInformation": [
+            {
+              "location": {
+                "uri": "file:///test.n",
+                "range": {
+                  "start": {
+                    "line": 4,
+                    "character": 52
+                  },
+                  "end": {
+                    "line": 4,
+                    "character": 53
+                  }
+                }
+              },
+              "message": "help: Check for a missing closing delimiter or misplaced operator"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "result": {
+      "contents": {
+        "kind": "markdown",
+        "value": "```nerd\nx\n```\n\n- Kind: plex field\n- Type: `i32`\n- Owner: `Point`"
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 999,
+    "result": null
+  }
+]
+¬
+use test.lsp_types
+main :: fn () {
+    point : Point
+    prn($"Point: {unknown(point.x)}")
+}
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "textDocument/hover",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 3,
+        "character": 32
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "textDocument/definition",
+    "params": {
+      "textDocument": {
+        "uri": "file:///test.n"
+      },
+      "position": {
+        "line": 3,
+        "character": 32
+      }
+    }
+  }
+]
+¬
+[
+  {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "serverInfo": {
+        "name": "Nerd LSP",
+        "version": "0.1.0"
+      },
+      "capabilities": {
+        "textDocumentSync": {
+          "openClose": true,
+          "change": 2
+        },
+        "hoverProvider": true,
+        "definitionProvider": true,
+        "documentSymbolProvider": true,
+        "completionProvider": {
+          "triggerCharacters": [
+            ".",
+            "{"
+          ],
+          "resolveProvider": false
+        },
+        "signatureHelpProvider": {
+          "triggerCharacters": [
+            "(",
+            ","
+          ],
+          "retriggerCharacters": [
+            ",",
+            "\n"
+          ]
+        },
+        "semanticTokensProvider": {
+          "legend": {
+            "tokenTypes": [
+              "variable",
+              "function",
+              "keyword",
+              "number",
+              "operator",
+              "string"
+            ],
+            "tokenModifiers": [
+              "unnecessary"
+            ]
+          },
+          "full": true
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+      "uri": "file:///test.n",
+      "diagnostics": [
+        {
+          "range": {
+            "start": {
+              "line": 3,
+              "character": 18
+            },
+            "end": {
+              "line": 3,
+              "character": 25
+            }
+          },
+          "severity": 1,
+          "source": "nerd",
+          "message": "Unknown symbol `unknown`",
+          "relatedInformation": [
+            {
+              "location": {
+                "uri": "file:///test.n",
+                "range": {
+                  "start": {
+                    "line": 3,
+                    "character": 18
+                  },
+                  "end": {
+                    "line": 3,
+                    "character": 25
+                  }
+                }
+              },
+              "message": "help: Add a binding for `unknown` or fix the spelling."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "contents": {
+        "kind": "markdown",
+        "value": "```nerd\nx\n```\n\n- Kind: plex field\n- Type: `i32`\n- Owner: `Point`"
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "result": {
+      "uri": "__REPO_URI__/tests/mods/test/lsp_types.n",
+      "range": {
+        "start": {
+          "line": 1,
+          "character": 4
+        },
+        "end": {
+          "line": 1,
+          "character": 5
+        }
+      }
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "id": 999,
+    "result": null
+  }
+]
+¬
 use std.io
 
 main :: fn () {
