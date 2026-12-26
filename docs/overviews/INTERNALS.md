@@ -513,6 +513,10 @@ The repository contains:
   The language server built on the compiler front end and CST.
 - `build/test.py`
   The repository regression test runner.
+- `src/compiler/cmd_test.c`
+  Source-test discovery and generated runners. Its lightweight boundary scanner
+  skips ordinary, packed and triple-quoted literals before interpreting braces
+  or test declarations, including literals inside test-only declaration blocks.
 - `data/nrt.c`
   C implementation of runtime helpers linked into generated executables.
 - `tests`

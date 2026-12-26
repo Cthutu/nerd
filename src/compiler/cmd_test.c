@@ -94,6 +94,21 @@ internal bool source_test_skip_quoted(string source, usize* offset, u8 quote)
 
 internal bool source_test_skip_string(string source, usize* offset)
 {
+    if (source_test_starts_with_at(source, *offset, "\"\"\"")) {
+        *offset += 3;
+        while (*offset < source.count) {
+            if (source.data[*offset] == '\\') {
+                *offset += *offset + 1 < source.count ? 2 : 1;
+                continue;
+            }
+            if (source_test_starts_with_at(source, *offset, "\"\"\"")) {
+                *offset += 3;
+                return true;
+            }
+            *offset += 1;
+        }
+        return false;
+    }
     return source_test_skip_quoted(source, offset, '"');
 }
 

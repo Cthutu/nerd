@@ -1,5 +1,14 @@
 # Compiler issues found during feature-test cleanup
 
+## Fixed: multiline strings during source-test discovery
+
+The test-command scanner treated a triple-quoted string as ordinary quoted
+strings. Embedded quotes could expose braces, comments and apparent test
+declarations to discovery, causing truncated test blocks or an "Unterminated
+string in test body" error. Discovery now skips triple-quoted literals with
+the lexer's escape and closing-delimiter rules. `test-multiline-literals.cmd`
+covers ordinary source, test-only declarations and named test bodies.
+
 ## Fixed: `on` values in dynamic-array method arguments
 
 `bytes.append(on wait { yes => a else => b })` as a statement produced invalid

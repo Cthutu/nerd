@@ -348,6 +348,10 @@ test "answer" {
 `test` declarations and declarations inside `test { ... }` cannot be marked
 `pub`.
 
+Multiline string literals in ordinary source, test-only declarations and named
+test bodies retain their normal lexical boundaries during test discovery.
+Quotes, braces, comments and apparent test declarations inside them remain text.
+
 Tests may be placed inside compile-time define blocks. The test command
 discovers tests only from enabled blocks, using the host platform and any
 `-Dname` keys supplied on the command line:
