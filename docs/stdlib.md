@@ -525,6 +525,9 @@ tutorials apply directly. It has two parts:
 
 Binding conventions:
 
+- Use `vk_make_version(1, 2, 3)` for C's `VK_MAKE_VERSION(1, 2, 3)`, for
+  example in `VkApplicationInfo.applicationVersion` or `engineVersion`. It
+  returns the same `u32` as `vk_make_api_version(0, 1, 2, 3)`.
 - Handles are pointers to distinct opaque plexes (`VkDevice :: ^VkDevice_T`),
   so `nil` is `VK_NULL_HANDLE` and handles of different types do not mix.
 - Enumerations and flag bits are integer aliases with typed constants, so

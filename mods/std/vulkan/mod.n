@@ -41,6 +41,9 @@ pub vk_make_api_version :: fn (variant : u32,
     return (variant << 29) | (major << 22) | (minor << 12) | patch
 }
 
+-- Packs an application or engine version like Vulkan's VK_MAKE_VERSION macro.
+pub vk_make_version :: fn (major: u32, minor: u32, patch: u32) => vk_make_api_version(0, major, minor, patch)
+
 -- Returns the variant field of a packed API version.
 pub vk_api_version_variant :: fn (version: u32) => version >> 29
 
@@ -337,4 +340,10 @@ pub vk_create_surface :: fn (instance : VkInstance,
 
     on result != VK_SUCCESS => pSurface^ = nil
     return result
+}
+
+test "vk_make_version packs major, minor and patch like VK_MAKE_VERSION" {
+    assert vk_make_version(1, 4, 0) == VK_API_VERSION_1_4
+    assert vk_make_version(1, 2, 3) == 0x00402003
+    assert vk_make_version(1023, 1023, 4095) == 0xFFFFFFFF
 }
