@@ -1,5 +1,15 @@
 # Compiler issues found during feature-test cleanup
 
+## Fixed: method signature help while typing an argument
+
+An unfinished method call with a partially typed argument could lose receiver
+type facts during signature recovery. The declaration fallback then included
+the implicit receiver and could expose names such as `__impl_FrameSystem_poll`.
+Recovery now retains declaration-error results, retries method lookup after
+repairing a member call, and uses the source callable name for member labels.
+`method-signature-recovery.lsp` covers local/imported methods, first/later
+arguments and explicitly supplied receivers in type-qualified calls.
+
 ## Fixed: multiline strings during source-test discovery
 
 The test-command scanner treated a triple-quoted string as ordinary quoted

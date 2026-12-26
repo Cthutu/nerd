@@ -1,0 +1,7 @@
+pub Frame :: plex { value i32 }
+pub FrameSystem :: plex { count i32 }
+impl FrameSystem {
+    pub poll :: fn (system: ^Self, frame: ^Frame, timeout: i32 = 0) -> i32 {
+        return system.count + frame.value + timeout
+    }
+}

@@ -587,11 +587,12 @@ internal bool lsp_signature_repaired_type_fact_view(Arena*       arena,
     error_system_set_emit_output(false);
 
     FrontEndOptions options = {
-        .verbose              = false,
-        .release              = false,
-        .require_entry_point  = false,
-        .skip_hir_generation  = true,
-        .keep_partial_results = true,
+        .verbose                 = false,
+        .release                 = false,
+        .require_entry_point     = false,
+        .skip_hir_generation     = true,
+        .keep_partial_results    = true,
+        .keep_decl_error_results = true,
     };
     bool ok =
         front_end_program((NerdSource){.source = repaired, .source_path = uri},
@@ -1586,11 +1587,40 @@ void lsp_handle_signature_help(LspState* state, const LspMessage* message)
 
     string     instance_label      = {0};
     JsonValue* instance_parameters = NULL;
-    if (lsp_signature_instance_label(&view,
-                                     message->arena,
-                                     name_offset,
-                                     &instance_label,
-                                     &instance_parameters)) {
+    bool instance_labelled = lsp_signature_instance_label(&view,
+                                                          message->arena,
+                                                          name_offset,
+                                                          &instance_label,
+                                                          &instance_parameters);
+    usize receiver_end     = name_offset;
+    while (receiver_end > 0 &&
+           (source_view.source.data[receiver_end - 1] == ' ' ||
+            source_view.source.data[receiver_end - 1] == '\t')) {
+        receiver_end--;
+    }
+    bool member_call =
+        receiver_end > 0 && source_view.source.data[receiver_end - 1] == '.';
+    // Partial arguments can leave declarations available but no usable call
+    // node. Recover the call before falling back to an unbound declaration.
+    if (!instance_labelled && !using_repaired && member_call) {
+        using_repaired =
+            lsp_signature_repaired_type_fact_view(message->arena,
+                                                  uri,
+                                                  source_view.source,
+                                                  offset,
+                                                  &repaired_program,
+                                                  &repaired_doc,
+                                                  &view);
+        if (using_repaired) {
+            instance_labelled =
+                lsp_signature_instance_label(&view,
+                                             message->arena,
+                                             name_offset,
+                                             &instance_label,
+                                             &instance_parameters);
+        }
+    }
+    if (instance_labelled) {
         JsonValue* signature = json_new_object(message->arena);
         json_object_set_string(
             signature, message->arena, "label", instance_label);
@@ -1739,8 +1769,13 @@ void lsp_handle_signature_help(LspState* state, const LspMessage* message)
 
     string     label      = {0};
     JsonValue* parameters = NULL;
-    bool       labelled   = lsp_signature_decl_label(
-        &view, message->arena, decl, 0, (string){0}, &label, &parameters);
+    bool labelled = lsp_signature_decl_label(&view,
+                                             message->arena,
+                                             decl,
+                                             0,
+                                             member_call ? name : (string){0},
+                                             &label,
+                                             &parameters);
     if (!labelled && !using_repaired) {
         using_repaired =
             lsp_signature_repaired_type_fact_view(message->arena,
@@ -1752,13 +1787,14 @@ void lsp_handle_signature_help(LspState* state, const LspMessage* message)
                                                   &view);
         if (using_repaired) {
             decl     = lsp_signature_find_decl(&view, name);
-            labelled = decl != NULL && lsp_signature_decl_label(&view,
-                                                                message->arena,
-                                                                decl,
-                                                                0,
-                                                                (string){0},
-                                                                &label,
-                                                                &parameters);
+            labelled = decl != NULL && lsp_signature_decl_label(
+                                           &view,
+                                           message->arena,
+                                           decl,
+                                           0,
+                                           member_call ? name : (string){0},
+                                           &label,
+                                           &parameters);
         }
     }
     if (!labelled) {

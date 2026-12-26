@@ -215,6 +215,10 @@ signature help. Their signatures show only arguments supplied at the call site,
 so an inherent method's implicit `self` parameter is not exposed. Generic arena
 calls such as `scratch.alloc_array[u8](` retain signature help after the explicit
 type argument.
+User-defined instance methods also hide the implicit receiver and use their
+source method name, including imported methods and calls with unfinished or
+unresolved argument text. The active parameter counts explicit arguments.
+Type-qualified calls which supply a receiver explicitly keep that parameter.
 When the active document cannot provide semantic facts, signature help uses the
 parsed `use` list to resolve imported modules and analyses those modules
 independently. This keeps argument help available for public standard-library

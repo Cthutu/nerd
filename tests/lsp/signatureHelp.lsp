@@ -394,7 +394,7 @@ main :: fn () {
     "result": {
       "signatures": [
         {
-          "label": "add(a: i32, b: i32 = 1, c: i32 = a + b)",
+          "label": "add(a: i32, b: i32 = 1, c: i32 = a + b) -> i32",
           "documentation": "Named arguments use `name = value`; omitted parameters use declared defaults when available.",
           "parameters": [
             {
@@ -776,7 +776,7 @@ main :: fn () {
     "result": {
       "signatures": [
         {
-          "label": "add(a: i32, b: i32 = 1, c: i32 = a + b)",
+          "label": "add(a: i32, b: i32 = 1, c: i32 = a + b) -> i32",
           "documentation": "Named arguments use `name = value`; omitted parameters use declared defaults when available.",
           "parameters": [
             {

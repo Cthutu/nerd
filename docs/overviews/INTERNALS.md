@@ -1097,6 +1097,13 @@ signatures with the implicit method receiver removed. The same catalogue models
 the built-in `arena(...)` construction syntax, since it has no source-level
 function declaration from which the LSP could recover parameters.
 
+Signature-help recovery retains declaration-error semantic results, as normal
+document analysis does. An unfinished argument must not discard the receiver's
+type or turn a bound method into an ordinary function signature. Member calls
+retry receiver-aware lookup after source repair; declaration fallbacks use the
+source member name rather than a generated implementation symbol. Type-qualified
+calls retain their explicitly supplied receiver parameter.
+
 Arena allocation methods carry call-site `@file` and `@line` defaults into
 `nrt_arena_alloc`. When a zero-initialised arena is first used, the runtime uses
 that metadata while lazily initialising its storage, so leak reports identify
