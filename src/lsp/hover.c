@@ -597,12 +597,40 @@ internal JsonValue* lsp_token_location(const LspDocument* doc,
     lsp_token_offsets(
         &doc->front_end.lexer, token_index, &start_offset, &end_offset);
 
-    JsonValue* location = json_new_object(arena);
-    json_object_set_string(location, arena, "uri", uri);
-    json_object_set_object(
-        location,
-        "range",
-        lsp_make_document_range(doc, arena, start_offset, end_offset));
+    JsonValue*         location      = json_new_object(arena);
+    NerdSourceFragment fragment      = {0};
+    NerdSource         mapped_source = {0};
+    usize              mapped_start  = 0;
+    usize              mapped_end    = 0;
+    // The declaration can be in a sibling part of this same semantic module.
+    // Map the file as well as its offsets; the request URI is not its owner.
+    if (lsp_source_fragment_for_range(doc->front_end.lexer.source,
+                                      start_offset,
+                                      end_offset,
+                                      &fragment,
+                                      &mapped_source,
+                                      &mapped_start,
+                                      &mapped_end)) {
+        string path = fragment.source_path;
+        // In-memory editor fragments already carry a URI; disk parts carry
+        // filesystem paths. Keep editor URIs intact instead of encoding twice.
+        string target_uri =
+            string_eq(path, uri) ||
+                    (path.count >= 7 && memcmp(path.data, "file://", 7) == 0)
+                ? path
+                : lsp_path_to_uri(arena, lsp_cstr_from_string(arena, path));
+        json_object_set_string(location, arena, "uri", target_uri);
+        json_object_set_object(
+            location,
+            "range",
+            lsp_make_range(arena, mapped_source, mapped_start, mapped_end));
+    } else {
+        json_object_set_string(location, arena, "uri", uri);
+        json_object_set_object(
+            location,
+            "range",
+            lsp_make_document_range(doc, arena, start_offset, end_offset));
+    }
     return location;
 }
 
@@ -4741,46 +4769,7 @@ internal JsonValue* lsp_decl_location(const LspDocument* doc,
         bind->a < array_count(doc->front_end.ast.ffi_infos)) {
         token_index = doc->front_end.ast.ffi_infos[bind->a].symbol_token_index;
     }
-    usize start_offset;
-    usize end_offset;
-    lsp_token_offsets(
-        &doc->front_end.lexer, token_index, &start_offset, &end_offset);
-
-    JsonValue*         location      = json_new_object(arena);
-    NerdSourceFragment fragment      = {0};
-    NerdSource         mapped_source = {0};
-    usize              mapped_start  = 0;
-    usize              mapped_end    = 0;
-    // The declaration can be in a sibling part of this same semantic module.
-    // Map the file as well as its offsets; the request URI is not its owner.
-    if (lsp_source_fragment_for_range(doc->front_end.lexer.source,
-                                      start_offset,
-                                      end_offset,
-                                      &fragment,
-                                      &mapped_source,
-                                      &mapped_start,
-                                      &mapped_end)) {
-        string path = fragment.source_path;
-        // In-memory editor fragments already carry a URI; disk parts carry
-        // filesystem paths. Keep editor URIs intact instead of encoding twice.
-        string target_uri =
-            string_eq(path, uri) ||
-                    (path.count >= 7 && memcmp(path.data, "file://", 7) == 0)
-                ? path
-                : lsp_path_to_uri(arena, lsp_cstr_from_string(arena, path));
-        json_object_set_string(location, arena, "uri", target_uri);
-        json_object_set_object(
-            location,
-            "range",
-            lsp_make_range(arena, mapped_source, mapped_start, mapped_end));
-    } else {
-        json_object_set_string(location, arena, "uri", uri);
-        json_object_set_object(
-            location,
-            "range",
-            lsp_make_document_range(doc, arena, start_offset, end_offset));
-    }
-    return location;
+    return lsp_token_location(doc, arena, uri, token_index);
 }
 
 internal JsonValue* lsp_local_location(const LspDocument* doc,
@@ -4900,18 +4889,7 @@ internal JsonValue* lsp_field_location_from_type_node(const LspDocument* doc,
         type_node_index,
         lex_symbol(&doc->front_end.lexer, field_symbol),
         0);
-    if (token == U32_MAX) {
-        return NULL;
-    }
-    usize start_offset, end_offset;
-    lsp_token_offsets(&doc->front_end.lexer, token, &start_offset, &end_offset);
-    JsonValue* location = json_new_object(arena);
-    json_object_set_string(location, arena, "uri", uri);
-    json_object_set_object(
-        location,
-        "range",
-        lsp_make_document_range(doc, arena, start_offset, end_offset));
-    return location;
+    return lsp_token_location(doc, arena, uri, token);
 }
 
 //------------------------------------------------------------------------------
@@ -4952,18 +4930,7 @@ internal JsonValue* lsp_unique_record_field_location(const LspDocument* doc,
         return NULL;
     }
 
-    usize start_offset;
-    usize end_offset;
-    lsp_token_offsets(
-        &doc->front_end.lexer, matched_token_index, &start_offset, &end_offset);
-
-    JsonValue* location = json_new_object(arena);
-    json_object_set_string(location, arena, "uri", uri);
-    json_object_set_object(
-        location,
-        "range",
-        lsp_make_document_range(doc, arena, start_offset, end_offset));
-    return location;
+    return lsp_token_location(doc, arena, uri, matched_token_index);
 }
 
 internal JsonValue* lsp_imported_ast_field_location(const LspDocument* doc,
@@ -5010,19 +4977,8 @@ internal JsonValue* lsp_imported_ast_field_location(const LspDocument* doc,
             if (token == U32_MAX) {
                 return NULL;
             }
-            usize start, end;
-            lsp_token_offsets(selected.lexer, token, &start, &end);
-            JsonValue* location = json_new_object(arena);
-            string     uri =
-                lsp_path_to_uri(arena,
-                                lsp_cstr_from_string(
-                                    arena, selected.lexer->source.source_path));
-            json_object_set_string(location, arena, "uri", uri);
-            json_object_set_object(
-                location,
-                "range",
-                lsp_make_document_range(&module_doc, arena, start, end));
-            return location;
+            string uri = lsp_path_to_uri(arena, selected.info->resolved_path);
+            return lsp_token_location(&module_doc, arena, uri, token);
         }
         u32 next_decl = selected_decl->import_decl_index;
         if (!lsp_program_module_view(
@@ -5066,18 +5022,7 @@ internal JsonValue* lsp_ast_field_location(const LspDocument* doc,
             lex_symbol(&doc->front_end.lexer, field->b));
     }
 
-    usize start_offset;
-    usize end_offset;
-    lsp_token_offsets(
-        &doc->front_end.lexer, token_index, &start_offset, &end_offset);
-
-    JsonValue* location = json_new_object(arena);
-    json_object_set_string(location, arena, "uri", uri);
-    json_object_set_object(
-        location,
-        "range",
-        lsp_make_document_range(doc, arena, start_offset, end_offset));
-    return location;
+    return lsp_token_location(doc, arena, uri, token_index);
 }
 
 //------------------------------------------------------------------------------

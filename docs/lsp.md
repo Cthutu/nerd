@@ -118,6 +118,8 @@ the field access itself is part of the current diagnostic.
 
 Definition jumps resolve through semantic declaration indices and then convert
 the binding token span back into an LSP range.
+For fields in folder modules, both the URI and range refer to the physical
+part file containing the field, not the combined source under `mod.n`.
 Go to Definition on the prefix `^` in `Handle :: ^Handle_T` or a pointer
 annotation follows the named operand, just like selecting `Handle_T` itself.
 When semantic binding data is not available, definition falls back to the parsed
