@@ -105,7 +105,9 @@ The formatter should be deterministic and idempotent.
 ## Alignment Rules
 
 - Consecutive one-line local variable declarations in the same source paragraph
-  align their symbol, type, and `=` columns.
+  align their symbol, type, and `=` columns. In mixed groups, inferred
+  variables leave the type column empty (`a :     = 1` beside `b : i32 = 2`).
+  Groups without explicit types retain compact `:=` spacing.
 - Consecutive one-line local constant bindings in the same source paragraph
   align their symbol, optional type, and second `:` columns.
 - Renamed entries inside an `ffi "lib" { ... }` block align their `::` marker

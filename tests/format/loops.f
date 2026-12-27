@@ -112,7 +112,7 @@ on cond=>return yes
 }
 ¬
 main :: fn (text: string, cond: bool) {
-    value        := 1
+    value :      = 1
     ptr   : ^i32 = ^value
 
     for c in text {
@@ -295,6 +295,6 @@ amount := text.count - offset
 main :: fn () {
     for offset < text.count {
         written : u32
-        amount        := text.count - offset
+        amount  :     = text.count - offset
     }
 }

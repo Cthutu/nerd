@@ -8,7 +8,7 @@ return on same=>"ok" else "bad"
 main :: fn () {
     ratio : f64 = 1.5 + 2.0 * 3.0
     flags : u32 = 7 | 2 ~ 1 & 3
-    same        := ratio >= 7.5 && flags != 0
+    same  :     = ratio >= 7.5 && flags != 0
 
     return on same => "ok" else "bad"
 }
@@ -21,9 +21,9 @@ return on first==97&&second==24930&&newline==10=>0 else 1
 }
 ¬
 main :: fn () -> i32 {
-    first         := 'a'
+    first   :     = 'a'
     second  : u16 = 'ab'
-    newline       := '\\n'
+    newline :     = '\\n'
 
     return on first == 97 && second == 24930 && newline == 10 => 0 else 1
 }

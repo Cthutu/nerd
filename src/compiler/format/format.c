@@ -6934,13 +6934,16 @@ format_emit_aligned_statement_group(StringBuilder*                sb,
                 (usize)indent_level * 4 + max_symbol_width + max_type_width + 6;
             if (stmts[i].type.count == 0 &&
                 stmts[i].uses_standard_single_line) {
-                usize op_start_width = value_start_width - 2;
-                while (current_column < op_start_width) {
-                    sb_append_char(sb, ' ');
-                    current_column++;
+                if (stmts[i].is_bind) {
+                    format_emit_spaces(sb, max_type_width + 4);
+                    sb_append_cstr(sb, ":: ");
+                    current_column = value_start_width + 1;
+                } else {
+                    sb_append_cstr(sb, " : ");
+                    format_emit_spaces(sb, max_type_width + 1);
+                    sb_append_cstr(sb, "= ");
+                    current_column = value_start_width;
                 }
-                sb_append_cstr(sb, stmts[i].is_bind ? ":: " : ":= ");
-                current_column += 3;
                 sb_append_string(sb, stmts[i].value);
                 current_column += stmts[i].value.count;
                 goto aligned_statement_done;

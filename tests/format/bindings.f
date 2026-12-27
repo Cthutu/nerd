@@ -1,3 +1,25 @@
+main::fn(){
+length:usize
+count:=1
+
+low:=0
+high:i32=10
+
+properties:PhysicalDeviceProperties
+result:=enumerate_physical_devices(instance, count, devices)
+}
+¬
+main :: fn () {
+    length : usize
+    count  :       = 1
+
+    low  :     = 0
+    high : i32 = 10
+
+    properties : PhysicalDeviceProperties
+    result     :                          = enumerate_physical_devices(instance, count, devices)
+}
+¬
 answer
 :
 :
@@ -164,7 +186,7 @@ main :: fn () {
     ratio  : f64    = 3.14 + 2.0 * 3.0
     s      : string = "hello"
     flags  : u32    = 7 | 2 ~ 1 & 3
-    same            := ratio >= 7.5 && flags != 0
+    same   :        = ratio >= 7.5 && flags != 0
 
     return on same => "ok" else "bad"
 }
@@ -179,7 +201,7 @@ bind_values :: fn () {
 
 single_mixed :: fn () {
     one         :: 1
-    two         := 2
+    two   :     = 2
     three : u32 = 3
 }
 
@@ -241,7 +263,7 @@ DEFAULT_TERM:Term:(80,25)
 pub PUBLIC_ONE::1
 pub PUBLIC_TWO::2
 ¬
-g_term_initialised        := no
+g_term_initialised :      = no
 g_term             : Term
 
 other := 1
@@ -252,7 +274,7 @@ TWO :: 2
 
 width  : i32 = 80
 height : i32 = 25
-title        := "Demo"
+title  :     = "Demo"
 
 DEFAULT_WIDTH        :: 80
 DEFAULT_TERM  : Term : (80, 25)
