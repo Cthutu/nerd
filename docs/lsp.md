@@ -201,6 +201,9 @@ Completion is semantic where possible:
 - plex declaration bodies suppress completion while a field name is being
   entered. Once whitespace separates the field name from its type, completion
   offers type declarations only.
+- Parsed statement blocks such as `for item in items {` retain ordinary
+  symbol completion, including imported functions. The name before the brace
+  does not make the block a plex literal.
 - `use ...` offers module path segments from the active module search roots
 
 The dynamic-array member list is shared conceptually with semantic analysis and

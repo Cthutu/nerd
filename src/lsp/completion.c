@@ -6406,7 +6406,15 @@ internal bool lsp_completion_add_plex_literal_fields(Arena*             arena,
     const Sema* sema = &doc->front_end.sema;
     for (u32 i = 0; i < array_count(ast->nodes); ++i) {
         const AstNode* node = &ast->nodes[i];
-        if (node->kind != AK_Plex || node->token_index != open_token) {
+        if (node->token_index != open_token) {
+            continue;
+        }
+        // A loop such as `for item in items {` also has a name before
+        // the brace. Do not treat its body as a literal of type `items`.
+        if (node->kind == AK_Block) {
+            return false;
+        }
+        if (node->kind != AK_Plex) {
             continue;
         }
         u32             type_index = sema_no_type();
