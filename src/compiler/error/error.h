@@ -295,6 +295,10 @@ bool error_0305_invalid_assignment_target(NerdSource source,
 bool error_0306_invalid_variable_type(NerdSource source,
                                       ErrorSpan  span,
                                       string     type_name);
+bool error_0307_invalid_counted_cast(NerdSource source,
+                                     ErrorSpan  span,
+                                     string     target_type,
+                                     string     help);
 bool error_0307_invalid_cast(NerdSource source,
                              ErrorSpan  span,
                              string     source_type,

@@ -157,3 +157,19 @@ local contextual casts passed
 ¬
 
 ¬
+=== case: named-slice-destination ===
+Bytes :: []u8
+main :: fn () {
+    data: [3]u8 = [65, 66, 67]
+    n: u32 = 2
+    view := data.data.as(Bytes, n.as(usize))
+    assert view.data == data.data && view.count == 2
+    prn(view.as(string))
+}
+¬
+0
+¬
+AB
+¬
+
+¬

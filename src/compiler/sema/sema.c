@@ -14136,7 +14136,8 @@ internal u32 sema_cast_type_argument(const Lexer*       lexer,
                                      const AstCastInfo* cast)
 {
     if (cast->type_node_index != U32_MAX) {
-        return cast->type_node_index;
+        // In .as(Name, count) the parser initially reads Name as an expression.
+        return sema_unwrap_expr_node(ast, cast->type_node_index);
     }
     if (cast->extra_node_index == U32_MAX) {
         return U32_MAX;
@@ -26756,6 +26757,23 @@ validate_type:
             }
 
             if (count_node != U32_MAX) {
+                if (argument != U32_MAX && source_type != sema_no_type() &&
+                    sema->types[source_type].kind == STK_Pointer &&
+                    target_type != sema_no_type() &&
+                    sema->types[target_type].kind != STK_Slice) {
+                    u32  item  = sema->types[source_type].first_param_type;
+                    bool bytes = sema->types[item].kind == STK_U8 &&
+                                 sema->types[target_type].kind == STK_String;
+                    return error_0307_invalid_counted_cast(
+                        lexer->source,
+                        sema_node_span(lexer, &ast->nodes[argument]),
+                        sema_type_name(lexer, sema, &temp_arena, target_type),
+                        bytes ? s("Use `.as([]u8, count).as(string)` with a "
+                                  "`usize` count. Convert a `u32` count with "
+                                  "`.as(usize)`.")
+                              : s("Use `.as([]T, count)` for a pointer to "
+                                  "`T` and a `usize` count."));
+                }
                 u32 size_type = sema_no_type();
                 if (!sema_infer_node_type(lexer,
                                           ast,

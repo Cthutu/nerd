@@ -548,6 +548,23 @@ bool error_0306_invalid_variable_type(NerdSource source,
 //------------------------------------------------------------------------------
 // Report an explicit cast between incompatible types.
 
+bool error_0307_invalid_counted_cast(NerdSource source,
+                                     ErrorSpan  span,
+                                     string     target_type,
+                                     string     help)
+{
+    ErrorInfo error = error_init(
+        source,
+        span,
+        "A pointer cast with a count requires a slice type, not `" STRINGP "`",
+        STRINGV(target_type));
+    error_add_reference(
+        &error, ERROR_REF_PRIMARY, span, "Expected a slice type here");
+    error_add_help(&error, STRINGP, STRINGV(help));
+    error_render(&error);
+    return false;
+}
+
 bool error_0307_invalid_cast(NerdSource source,
                              ErrorSpan  span,
                              string     source_type,

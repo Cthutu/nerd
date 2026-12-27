@@ -857,7 +857,10 @@ interleave their entries with the parent tuple's contiguous item range.
 Contextual casts reuse the existing eight-byte AST/CST cast record. Omitted
 destinations use a missing type index. A named type or count expression in the
 single-argument form occupies the extra-expression index; Sema resolves type
-names and marks them as type expressions. `sema_cast_count_node` exposes the
+names and marks them as type expressions. For `.as(Name, count)`, Sema unwraps
+the parsed expression around `Name` before resolving the destination. A non-slice
+destination on a pointer is diagnosed at that type before checking the count.
+`sema_cast_count_node` exposes the
 remaining runtime count to HIR. Usage inference treats casts as boundaries,
 so a destination never constrains the source of a conversion. Generic argument
 checking defers contextual casts until independent arguments establish types.

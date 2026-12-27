@@ -1,3 +1,57 @@
+read :: fn (s: ^u8, start: u32, end: u32) -> string {
+    return s.as(string, end - start)
+}
+main :: fn () {}
+¬
+{
+    "message": "A pointer cast with a count requires a slice type, not `string`",
+    "source_file": "tests/errors/contextual-casts.e",
+    "primary_location": {
+        "line": 2,
+        "column": 17
+    },
+    "references": [
+        {
+            "kind": "primary",
+            "line": 2,
+            "column": 17,
+            "length": 6,
+            "message": "Expected a slice type here"
+        }
+    ],
+    "notes": [],
+    "help": [
+        "Use `.as([]u8, count).as(string)` with a `usize` count. Convert a `u32` count with `.as(usize)`."
+    ]
+}
+¬
+read :: fn (s: ^u8, start: u32, end: u32) -> string {
+    return s.as(Missing, end - start)
+}
+main :: fn () {}
+¬
+{
+    "message": "Unknown type `Missing`",
+    "source_file": "tests/errors/contextual-casts.e",
+    "primary_location": {
+        "line": 2,
+        "column": 17
+    },
+    "references": [
+        {
+            "kind": "primary",
+            "line": 2,
+            "column": 17,
+            "length": 7,
+            "message": "This type name is not defined"
+        }
+    ],
+    "notes": [],
+    "help": [
+        "Use a defined type name, or one of the built-in primitive types."
+    ]
+}
+¬
 main :: fn () {
  a: u32 = 42
  b := a.as()
