@@ -2072,6 +2072,11 @@ Tuple field assignment passes the same root-mutability checks as named fields.
 The assignment parser recognises tuple projections, and the lexer preserves
 chained numeric selectors. Immutable tuple targets have a field-specific diagnostic.
 
+Both backends finish a direct interpolated argument to `arena.pr` or
+`arena.prn` in the receiving arena instead of calling the copying method.
+For `prn`, the newline goes into the builder before finishing. Nested
+expressions do not inherit this destination.
+
 Integer interpolation formats live in the unused `b` field of AST/CST
 `InterpPartExpr` nodes: base selector in the low byte, minimum width in bits
 8–18, and zero padding in bit 19. Zero means ordinary interpolation. HIR carries

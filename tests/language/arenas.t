@@ -118,7 +118,6 @@ first=11 replacement=33
 
 
 === case: 272-run-core-arena-pr ===
-use std.io
 
 main :: fn () -> i32 {
     storage := arena(32)
@@ -141,6 +140,7 @@ main :: fn () -> i32 {
     assert newline == "\n"
     assert temp_arena.mark() == temporary_mark
     assert after_generated - storage_mark == (first.count + second.count).as(u32)
+    assert storage.string_from(storage_mark) == "value-42\n\n"
     return 0
 }
 ¬
@@ -152,6 +152,43 @@ value-42
 
 ¬
 
+
+=== case: arena-string-from ===
+main :: fn () {
+    storage: arena
+    defer storage.done()
+    assert storage.string_from(0) == ""
+    prefix := storage.pr("ab")
+    start := storage.mark()
+    first := storage.pr(prefix)
+    assert first.data != prefix.data
+    _ := storage.prn(first)
+    _ := storage.pr(prefix)
+    end := storage.mark()
+    view := storage.string_from(start)
+    assert storage.mark() == end && view.data == first.data
+    assert view == "abab\nab"
+    number := 42
+    _ := storage.pr($"={number}")
+    assert view == "abab\nab"
+    assert storage.string_from(start) == "abab\nab=42"
+    storage.restore(start)
+    assert storage.string_from(start) == ""
+    mark := temp_arena.mark()
+    text := temp_arena.pr(" LOCAL")
+    _ := temp_arena.pr(text)
+    _ := temp_arena.pr($" {number}")
+    assert temp_arena.string_from(mark) == " LOCAL LOCAL 42"
+    temp_arena.restore(mark)
+    prn("arena strings passed")
+}
+¬
+0
+¬
+arena strings passed
+¬
+
+¬
 
 === case: 275-run-imported-default-arena ===
 use test.default_arena

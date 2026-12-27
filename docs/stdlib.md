@@ -243,6 +243,7 @@ The trigonometric functions take radians and return `f64` values.
 - `arena.prn(text: string) -> string`
 - `arena.reset()`
 - `arena.mark() -> u32`
+- `arena.string_from(mark: u32) -> string`
 - `arena.restore(mark: u32)`
 - `arena.done()`
 - `temp_arena.reset()`
@@ -271,8 +272,11 @@ and offsets are 32-bit values within that range. `restore(mark)` invalidates
 allocations made after the mark, `reset()` invalidates all previous allocations
 and reuses storage, and `done()` releases the reserved arena range.
 
-`pr` places text in the receiving arena and returns that arena-backed string.
-`prn` does the same while appending a newline. Their results remain valid until
+`pr` appends text even when the input already belongs to the receiving arena.
+`prn` does the same while appending a newline. `string_from(mark)` borrows
+all bytes since the mark without copying or advancing the cursor. The caller
+must keep unrelated allocations out of this range and use a mark from this
+arena no later than the current cursor. These views remain valid until
 the receiving arena is restored past the allocation, reset, or released.
 
 ### `std.text`

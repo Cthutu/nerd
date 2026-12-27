@@ -4705,6 +4705,9 @@ internal string lsp_field_hover_text(const LspDocument* doc,
             signature = s("reset :: fn (self: ^arena) -> void");
         } else if (string_eq(name, s("mark"))) {
             signature = s("mark :: fn (self: ^arena) -> u32");
+        } else if (string_eq(name, s("string_from"))) {
+            signature =
+                s("string_from :: fn (self: ^arena, mark: u32) -> string");
         } else if (string_eq(name, s("restore"))) {
             signature = s("restore :: fn (self: ^arena, mark: u32) -> void");
         } else if (string_eq(name, s("done"))) {

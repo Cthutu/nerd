@@ -89,8 +89,10 @@ The `arena.pr` and `arena.prn` methods place a string into a selected arena and
 return a view of it. `prn` includes a trailing newline in the returned string.
 The compiler passes the receiving arena into interpolation lowering, so an
 interpolated argument is finished directly into that arena rather than first
-being allocated in `temp_arena`. An ordinary string from other storage is
-copied; a string already stored in the receiving arena can be returned directly.
+being allocated in `temp_arena`. This direct finish replaces the append call.
+Ordinary strings are always copied, including views into the receiving arena.
+`nrt_arena_string_from` returns a fixed-length view from a saved mark to the
+current cursor without allocating. A mark beyond the cursor is a fatal error.
 
 The `core.temp_arena.reset()` method resets this storage explicitly. Programs
 with request or frame loops should call it at a clear boundary after temporary

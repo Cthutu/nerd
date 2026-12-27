@@ -24,6 +24,8 @@ ffi "nrt" {
 
     nrt_arena_mark (arena: ^arena) -> u32
 
+    nrt_arena_string_from (output: ^string, arena: ^arena, mark: u32)
+
     nrt_arena_restore (arena: ^arena, mark: u32)
 
     nrt_arena_alloc (arena     : ^arena,
@@ -136,15 +138,14 @@ arena_alignment :: fn [T] () -> usize {
 
 impl arena {
 
-    -- Places text in the arena and returns the arena-backed string.
+    -- Appends text, even from this arena, and borrows the appended bytes.
     pub pr :: fn (self: ^Self, text: string) -> string {
         output : string
         nrt_arena_pr(^output, self, ^text)
         return output
     }
 
-    -- Places text followed by a newline in the arena and returns the
-    -- arena-backed string.
+    -- Appends text and a newline, even from this arena, and borrows the result.
     pub prn :: fn (self: ^Self, text: string) -> string {
         output : string
         nrt_arena_prn(^output, self, ^text)
@@ -181,6 +182,14 @@ impl arena {
 
     -- Returns a mark that can be used to restore the arena later.
     pub mark :: fn (self: ^Self) => nrt_arena_mark(self)
+
+    -- Borrows all bytes since mark without advancing the arena. Only allocate
+    -- text in this range. Restoring past it, resetting or releasing invalidates it.
+    pub string_from :: fn (self: ^Self, mark: u32) -> string {
+        output : string
+        nrt_arena_string_from(^output, self, mark)
+        return output
+    }
 
     -- Restores the arena to a previous mark.
     pub restore :: fn (self: ^Self, mark: u32) {

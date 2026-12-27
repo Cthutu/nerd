@@ -3080,7 +3080,6 @@ typedef struct {
     const Lexer*      macro_source_lexer;
     bool              discard_expr_value;
     bool              writable_slice_literal;
-    string            interpolation_arena;
     LlvmDebugModule*  debug;
     u32               debug_scope_id;
     u32               debug_decl_index;
@@ -10053,6 +10052,80 @@ internal LlvmValue llvm_emit_eager_binary(LlvmFunctionContext* ctx,
     return value;
 }
 
+internal LlvmValue llvm_emit_interpolation(LlvmFunctionContext* ctx,
+                                           const HirFunction*   function,
+                                           const HirExpr*       expr,
+                                           string               destination,
+                                           bool                 newline)
+{
+    string mark = llvm_temp(ctx);
+    sb_format(ctx->sb,
+              "  " STRINGP " = call i64 @nrt_string_builder_mark()\n",
+              STRINGV(mark));
+    for (u32 i = 0; i < expr->arg_count; ++i) {
+        const HirCallArg* arg  = &ctx->hir->call_args[expr->first_arg + i];
+        LlvmValue         part = llvm_emit_expr(ctx, function, arg->expr_index);
+        if (!part.ok) {
+            return (LlvmValue){0};
+        }
+        if (arg->interpolation_format) {
+            bool is_signed =
+                !llvm_type_is_unsigned_integer(ctx->sema, part.type_index);
+            u32    bits  = llvm_integer_bits(ctx->sema, part.type_index);
+            string value = part.value;
+            if (bits < 64) {
+                value = llvm_temp(ctx);
+                sb_format(ctx->sb,
+                          "  " STRINGP " = %s i%u " STRINGP " to i64\n",
+                          STRINGV(value),
+                          is_signed ? "sext" : "zext",
+                          bits,
+                          STRINGV(part.value));
+            }
+            sb_format(ctx->sb,
+                      "  call void "
+                      "@nrt_string_builder_append_integer(i64 " STRINGP
+                      ", i32 %u, i32 %u)\n",
+                      STRINGV(value),
+                      is_signed ? 1u : 0u,
+                      arg->interpolation_format);
+        } else if (!llvm_emit_append_string_value(ctx, part)) {
+            return (LlvmValue){0};
+        }
+    }
+    if (newline) {
+        sb_append_cstr(ctx->sb,
+                       "  call void @nrt_string_builder_append_byte(i8 10)\n");
+    }
+    string result_ptr = llvm_temp(ctx);
+    string result     = llvm_temp(ctx);
+    sb_format(
+        ctx->sb, "  " STRINGP " = alloca { ptr, i64 }\n", STRINGV(result_ptr));
+    if (destination.count > 0) {
+        sb_format(ctx->sb,
+                  "  call void @nrt_string_builder_finish_in(ptr " STRINGP
+                  ", i64 " STRINGP ", ptr " STRINGP ")\n",
+                  STRINGV(result_ptr),
+                  STRINGV(mark),
+                  STRINGV(destination));
+    } else {
+        sb_format(ctx->sb,
+                  "  call void @nrt_string_builder_finish(ptr " STRINGP
+                  ", i64 " STRINGP ")\n",
+                  STRINGV(result_ptr),
+                  STRINGV(mark));
+    }
+    sb_format(ctx->sb,
+              "  " STRINGP " = load { ptr, i64 }, ptr " STRINGP "\n",
+              STRINGV(result),
+              STRINGV(result_ptr));
+    return (LlvmValue){
+        .ok         = true,
+        .type_index = expr->type_index,
+        .value      = result,
+    };
+}
+
 internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                                        const HirFunction*   function,
                                        u32                  expr_index);
@@ -10223,73 +10296,7 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
             };
         }
     case HIR_EXPR_InterpolatedString:
-        {
-            string mark = llvm_temp(ctx);
-            sb_format(ctx->sb,
-                      "  " STRINGP " = call i64 @nrt_string_builder_mark()\n",
-                      STRINGV(mark));
-            for (u32 i = 0; i < expr->arg_count; ++i) {
-                const HirCallArg* arg =
-                    &ctx->hir->call_args[expr->first_arg + i];
-                LlvmValue part = llvm_emit_expr(ctx, function, arg->expr_index);
-                if (!part.ok) {
-                    return (LlvmValue){0};
-                }
-                if (arg->interpolation_format) {
-                    bool is_signed = !llvm_type_is_unsigned_integer(
-                        ctx->sema, part.type_index);
-                    u32    bits = llvm_integer_bits(ctx->sema, part.type_index);
-                    string value = part.value;
-                    if (bits < 64) {
-                        value = llvm_temp(ctx);
-                        sb_format(ctx->sb,
-                                  "  " STRINGP " = %s i%u " STRINGP " to i64\n",
-                                  STRINGV(value),
-                                  is_signed ? "sext" : "zext",
-                                  bits,
-                                  STRINGV(part.value));
-                    }
-                    sb_format(ctx->sb,
-                              "  call void "
-                              "@nrt_string_builder_append_integer(i64 " STRINGP
-                              ", i32 %u, i32 %u)\n",
-                              STRINGV(value),
-                              is_signed ? 1u : 0u,
-                              arg->interpolation_format);
-                } else if (!llvm_emit_append_string_value(ctx, part)) {
-                    return (LlvmValue){0};
-                }
-            }
-            string result_ptr = llvm_temp(ctx);
-            string result     = llvm_temp(ctx);
-            sb_format(ctx->sb,
-                      "  " STRINGP " = alloca { ptr, i64 }\n",
-                      STRINGV(result_ptr));
-            if (ctx->interpolation_arena.count > 0) {
-                sb_format(
-                    ctx->sb,
-                    "  call void @nrt_string_builder_finish_in(ptr " STRINGP
-                    ", i64 " STRINGP ", ptr " STRINGP ")\n",
-                    STRINGV(result_ptr),
-                    STRINGV(mark),
-                    STRINGV(ctx->interpolation_arena));
-            } else {
-                sb_format(ctx->sb,
-                          "  call void @nrt_string_builder_finish(ptr " STRINGP
-                          ", i64 " STRINGP ")\n",
-                          STRINGV(result_ptr),
-                          STRINGV(mark));
-            }
-            sb_format(ctx->sb,
-                      "  " STRINGP " = load { ptr, i64 }, ptr " STRINGP "\n",
-                      STRINGV(result),
-                      STRINGV(result_ptr));
-            return (LlvmValue){
-                .ok         = true,
-                .type_index = expr->type_index,
-                .value      = result,
-            };
-        }
+        return llvm_emit_interpolation(ctx, function, expr, (string){0}, false);
     case HIR_EXPR_BuiltinMacro:
         {
             string name = expr->symbol_handle != U32_MAX
@@ -15684,7 +15691,9 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                 }
             }
             bool arena_format_method = false;
-            if (callee_function != NULL && callee_function->param_count == 2) {
+            bool newline             = false;
+            if (callee_function != NULL && callee_function->param_count == 2 &&
+                expr->arg_count == 2) {
                 u32 method_symbol = llvm_function_method_symbol_handle(
                     callee_sema, callee_function);
                 u32 receiver_type = llvm_function_param_type(
@@ -15695,25 +15704,34 @@ internal LlvmValue llvm_emit_expr_impl(LlvmFunctionContext* ctx,
                         callee_sema->types[receiver_type].first_param_type;
                     string method_name =
                         lex_symbol(callee_lexer, method_symbol);
+                    newline = string_eq_cstr(method_name, "prn");
                     arena_format_method =
                         llvm_type_kind(callee_sema, target_type) == STK_Arena &&
-                        (string_eq_cstr(method_name, "pr") ||
-                         string_eq_cstr(method_name, "prn"));
+                        (string_eq_cstr(method_name, "pr") || newline);
                 }
             }
             for (u32 i = 0; i < expr->arg_count; ++i) {
                 const HirCallArg* arg =
                     &ctx->hir->call_args[expr->first_arg + i];
-                bool old_discard_expr_value    = ctx->discard_expr_value;
-                ctx->discard_expr_value        = false;
-                string old_interpolation_arena = ctx->interpolation_arena;
-                if (arena_format_method && i == 1 && array_count(args) > 0) {
-                    ctx->interpolation_arena = args[0].value;
+                bool old_discard_expr_value = ctx->discard_expr_value;
+                ctx->discard_expr_value     = false;
+                // Finishing directly in the receiver is the append itself.
+                if (arena_format_method && i == 1 &&
+                    ctx->hir->exprs[arg->expr_index].kind ==
+                        HIR_EXPR_InterpolatedString) {
+                    LlvmValue result = llvm_emit_interpolation(
+                        ctx,
+                        function,
+                        &ctx->hir->exprs[arg->expr_index],
+                        args[0].value,
+                        newline);
+                    ctx->discard_expr_value = old_discard_expr_value;
+                    array_free(args);
+                    return result;
                 }
                 LlvmValue value =
                     llvm_emit_expr(ctx, function, arg->expr_index);
-                ctx->discard_expr_value  = old_discard_expr_value;
-                ctx->interpolation_arena = old_interpolation_arena;
+                ctx->discard_expr_value = old_discard_expr_value;
                 if (!value.ok) {
                     array_free(args);
                     return (LlvmValue){0};

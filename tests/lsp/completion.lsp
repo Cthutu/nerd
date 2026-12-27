@@ -3623,6 +3623,11 @@ main :: fn () {
         "detail": "method"
       },
       {
+        "label": "string_from",
+        "kind": 2,
+        "detail": "method"
+      },
+      {
         "label": "restore",
         "kind": 2,
         "detail": "method"

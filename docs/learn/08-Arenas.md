@@ -285,14 +285,18 @@ Use `^storage` to share the existing arena through a pointer.
 
 ## Storing strings in an arena
 
-The arena's `.pr(text)` method returns a string backed by that arena.
-It copies the bytes when they are not already in the arena:
+The arena's `.pr(text)` method appends text and returns a view of the appended
+bytes. It appends even when the input is already in that arena:
 
 ```nerd
 main :: fn () {
     storage := arena(4096)
-    text := storage.pr("Hello, arena!")
-    prn(text)
+    start := storage.mark()
+    word := storage.pr("Hello")
+    _ := storage.pr(", ")
+    _ := storage.pr(word)
+    _ := storage.pr("!")
+    prn(storage.string_from(start))
     storage.done()
 }
 ```
@@ -300,7 +304,7 @@ main :: fn () {
 Output:
 
 ```text
-Hello, arena!
+Hello, Hello!
 ```
 
 `storage.pr(...)` produces a string; it does not print to the console.
@@ -308,6 +312,14 @@ The ordinary `prn(text)` call prints that string. `storage.prn(text)` also
 returns an arena-backed string, but appends a newline to its contents.
 Its returned string must be used or explicitly discarded, as with other
 function results.
+
+`storage.string_from(start)` borrows the bytes from `start` to the current
+cursor without copying or advancing it. Later appends do not extend this view.
+Use a mark from the same arena. A mark beyond the cursor is a runtime error.
+
+Only allocate the text you want between the mark and the call. Unrelated
+allocations and alignment padding count too. This matters particularly for
+`temp_arena`, which other functions can use while evaluating arguments.
 
 These strings borrow their bytes from the arena. Copying a `string` value
 copies its view, not its bytes, and does not extend the arena allocation's

@@ -3403,7 +3403,7 @@ main :: fn () {
     "result": {
       "contents": {
         "kind": "markdown",
-        "value": "```nerd\nmark :: fn () -> u32\n```\n\n- Kind: arena method\n- Owner: `arena`\n\nReturns the current arena cursor for a later restore operation."
+        "value": "```nerd\nmark :: fn () -> u32\n```\n\n- Kind: arena method\n- Owner: `arena`\n\nReturns the current arena cursor for string_from or restore."
       }
     }
   },

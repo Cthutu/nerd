@@ -74,7 +74,6 @@ typedef struct {
     Array(CExport) exports;
     string         macro_path;
     const HirExpr* conversion_source;
-    cstr           interpolation_arena;
     u32            macro_line;
     bool           global_init;
     bool           returning;
@@ -2230,6 +2229,55 @@ internal CValue cgen_array_call(CGen*          c,
     return result;
 }
 
+internal CValue cgen_string_builder(
+    CGen* c, const HirExpr* e, u32 t, cstr destination, bool newline)
+{
+    // Inner continuation nodes need not have an inferred type. Like
+    // string literals, their runtime representation is always string.
+    if (t == U32_MAX) {
+        t = cgen_builtin(c, STK_String);
+    }
+    cstr mark = CF("ncg_mark%u", c->next++);
+    CGEN_OUT("uintptr_t %s=nrt_string_builder_mark();\n", mark);
+    u32 n = e->kind == HIR_EXPR_StringConcat ? 2 : e->arg_count;
+    for (u32 i = 0; i < n; ++i) {
+        u32    ei = e->kind == HIR_EXPR_StringConcat
+                        ? (i ? e->rhs_expr_index : e->lhs_expr_index)
+                        : cgen_hir(c)->call_args[e->first_arg + i].expr_index;
+        CValue v  = cgen_expr(c, ei);
+        u32    format =
+            e->kind == HIR_EXPR_InterpolatedString
+                ? cgen_hir(c)->call_args[e->first_arg + i].interpolation_format
+                : 0;
+        if (format) {
+            SemaTypeKind kind      = cgen_kind(c, v.type);
+            bool         is_signed = kind != STK_U8 && kind != STK_U16 &&
+                                     kind != STK_U32 && kind != STK_U64 &&
+                                     kind != STK_Usize;
+            CGEN_OUT("nrt_string_builder_append_integer((uint64_t)(%s),"
+                     "%u,%u);\n",
+                     v.text,
+                     is_signed ? 1u : 0u,
+                     format);
+        } else {
+            cgen_display(c, v, 0);
+        }
+    }
+    if (newline) {
+        CGEN_OUT("nrt_string_builder_append_byte(10);\n");
+    }
+    CValue r = cgen_temp(c, t, NULL);
+    if (destination) {
+        CGEN_OUT("nrt_string_builder_finish_in(&%s,%s,%s);\n",
+                 r.text,
+                 mark,
+                 destination);
+    } else {
+        CGEN_OUT("nrt_string_builder_finish(&%s,%s);\n", r.text, mark);
+    }
+    return r;
+}
+
 internal CValue cgen_call(CGen* c, const HirExpr* e)
 {
     const HirExpr* callee = &cgen_hir(c)->exprs[e->callee_expr_index];
@@ -2314,7 +2362,8 @@ internal CValue cgen_call(CGen* c, const HirExpr* e)
         }
     }
     bool arena_format = false;
-    if (function && ft->param_count == 2) {
+    bool newline      = false;
+    if (direct && function && ft->param_count == 2 && e->arg_count == 2) {
         u32 pt = cgen_field_type(c, fn.type, 0);
         if (cgen_kind(c, pt) == STK_Pointer &&
             cgen_kind(c, cgen_type(c, pt)->first_param_type) == STK_Arena) {
@@ -2323,19 +2372,26 @@ internal CValue cgen_call(CGen* c, const HirExpr* e)
                 string name = lex_symbol(
                     &f->lexer,
                     f->sema.decls[function->decl_index].symbol_handle);
-                cstr n       = CF("%.*s", (int)name.count, name.data);
-                arena_format = strstr(n, "_pr") != NULL;
+                newline = string_eq_cstr(name, "__impl_arena_prn");
+                arena_format =
+                    newline || string_eq_cstr(name, "__impl_arena_pr");
             }
         }
     }
     Array(CValue) args = NULL;
     for (u32 i = 0; i < e->arg_count; ++i) {
-        cstr old_arena = c->interpolation_arena;
-        if (arena_format && i == 1) {
-            c->interpolation_arena = args[0].text;
+        u32            ai = cgen_hir(c)->call_args[e->first_arg + i].expr_index;
+        u32            at = cgen_hir(c)->exprs[ai].type_index;
+        // Finishing directly in the receiver is the append itself.
+        const HirExpr* arg = &cgen_hir(c)->exprs[ai];
+        if (arena_format && i == 1 &&
+            (arg->kind == HIR_EXPR_InterpolatedString ||
+             arg->kind == HIR_EXPR_StringConcat)) {
+            CValue result =
+                cgen_string_builder(c, arg, at, args[0].text, newline);
+            array_free(args);
+            return result;
         }
-        u32    ai = cgen_hir(c)->call_args[e->first_arg + i].expr_index;
-        u32    at = cgen_hir(c)->exprs[ai].type_index;
         CValue v =
             cgen_kind(c, at) == STK_Array && i < ft->param_count &&
                     cgen_kind(c, cgen_field_type(c, fn.type, i)) == STK_Slice
@@ -2345,7 +2401,6 @@ internal CValue cgen_call(CGen* c, const HirExpr* e)
             v = cgen_coerce(c, v, cgen_field_type(c, fn.type, i));
         }
         array_push(args, v);
-        c->interpolation_arena = old_arena;
     }
     if (function && array_count(args) < ft->param_count) {
         u32    old_module = c->module, base = array_count(c->overrides);
@@ -3197,51 +3252,7 @@ internal CValue cgen_expr_impl(CGen* c, u32 index)
         }
     case HIR_EXPR_StringConcat:
     case HIR_EXPR_InterpolatedString:
-        {
-            // Inner continuation nodes need not have an inferred type. Like
-            // string literals, their runtime representation is always string.
-            if (t == U32_MAX) {
-                t = cgen_builtin(c, STK_String);
-            }
-            cstr mark = CF("ncg_mark%u", c->next++);
-            CGEN_OUT("uintptr_t %s=nrt_string_builder_mark();\n", mark);
-            u32 n = e->kind == HIR_EXPR_StringConcat ? 2 : e->arg_count;
-            for (u32 i = 0; i < n; ++i) {
-                u32 ei =
-                    e->kind == HIR_EXPR_StringConcat
-                        ? (i ? e->rhs_expr_index : e->lhs_expr_index)
-                        : cgen_hir(c)->call_args[e->first_arg + i].expr_index;
-                CValue v      = cgen_expr(c, ei);
-                u32    format = e->kind == HIR_EXPR_InterpolatedString
-                                    ? cgen_hir(c)
-                                          ->call_args[e->first_arg + i]
-                                          .interpolation_format
-                                    : 0;
-                if (format) {
-                    SemaTypeKind kind = cgen_kind(c, v.type);
-                    bool is_signed    = kind != STK_U8 && kind != STK_U16 &&
-                                        kind != STK_U32 && kind != STK_U64 &&
-                                        kind != STK_Usize;
-                    CGEN_OUT("nrt_string_builder_append_integer((uint64_t)(%s),"
-                             "%u,%u);\n",
-                             v.text,
-                             is_signed ? 1u : 0u,
-                             format);
-                } else {
-                    cgen_display(c, v, 0);
-                }
-            }
-            CValue r = cgen_temp(c, t, NULL);
-            if (c->interpolation_arena) {
-                CGEN_OUT("nrt_string_builder_finish_in(&%s,%s,%s);\n",
-                         r.text,
-                         mark,
-                         c->interpolation_arena);
-            } else {
-                CGEN_OUT("nrt_string_builder_finish(&%s,%s);\n", r.text, mark);
-            }
-            return r;
-        }
+        return cgen_string_builder(c, e, t, NULL, false);
     case HIR_EXPR_Block:
     case HIR_EXPR_On:
     case HIR_EXPR_For:

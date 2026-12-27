@@ -1253,6 +1253,17 @@ void* nrt_arena_alloc(NrtArena*   arena,
     return (void*)(arena->base + start);
 }
 
+void nrt_arena_string_from(NerdString* out, NrtArena* arena, uint32_t mark)
+{
+    uint32_t end = nrt_arena_mark(arena);
+    if (mark > end) {
+        nrt_arena_abort("invalid arena string mark");
+        return;
+    }
+    *out = (NerdString){.data = mark == end ? NULL : arena->base + mark,
+                        .count = end - mark};
+}
+
 void nrt_arena_pr(NerdString*       out,
                   NrtArena*         arena,
                   const NerdString* text)
@@ -1262,14 +1273,6 @@ void nrt_arena_pr(NerdString*       out,
     }
 
     size_t count = text != NULL ? text->count : 0;
-    uintptr_t begin = arena != NULL ? (uintptr_t)arena->base : 0;
-    uintptr_t end = arena != NULL ? (uintptr_t)arena->current : 0;
-    uintptr_t source = text != NULL ? (uintptr_t)text->data : 0;
-    if (arena != NULL && arena->base != NULL && source >= begin &&
-        source <= end && count <= end - source) {
-        *out = *text;
-        return;
-    }
     u8* data = (u8*)nrt_arena_alloc(arena, count, 1, NULL, 0);
     if (count > 0) {
         nrt_bytes_copy(data, text->data, count);
@@ -1288,16 +1291,6 @@ void nrt_arena_prn(NerdString*       out,
     size_t count = text != NULL ? text->count : 0;
     if (count == SIZE_MAX) {
         nrt_arena_abort("arena string size overflow");
-    }
-    uintptr_t begin = arena != NULL ? (uintptr_t)arena->base : 0;
-    uintptr_t end = arena != NULL ? (uintptr_t)arena->current : 0;
-    uintptr_t source = text != NULL ? (uintptr_t)text->data : 0;
-    if (arena != NULL && arena->base != NULL && source >= begin &&
-        source <= end && count == end - source) {
-        u8* newline = (u8*)nrt_arena_alloc(arena, 1, 1, NULL, 0);
-        newline[0] = '\n';
-        *out = (NerdString){.data = text->data, .count = count + 1};
-        return;
     }
     u8* data = (u8*)nrt_arena_alloc(arena, count + 1, 1, NULL, 0);
     if (count > 0) {
