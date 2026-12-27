@@ -77,12 +77,12 @@ debugger_branch_value :: fn (event: DebugEvent) -> i32 {
 
 -- Create varied locals, then inspect them before the cleanup at the end.
 debugger_values :: fn (scale: i32) -> i32 {
-    label                    := "debugger"
-    point                    := DebugPoint { x: 3 y: 4 }
-    point_ptr                := ^point
+    label         :          = "debugger"
+    point         :          = DebugPoint { x: 3 y: 4 }
+    point_ptr     :          = ^point
     raw_value     : DebugRaw = DebugRaw { i: 12 }
-    fixed_numbers            := [10, 20, 30]
-    pair                     := ("east", 7)
+    fixed_numbers :          = [10, 20, 30]
+    pair          :          = ("east", 7)
 
     -- Dynamic arrays own growable storage. A slice is a borrowed view of that
     -- storage, so these views are created after the pushes and used before free.
@@ -106,14 +106,14 @@ debugger_values :: fn (scale: i32) -> i32 {
 
     -- Keep one value of each enum case live to compare empty and payload cases.
     none_event           : DebugEvent = DebugEvent.None
-    local_event                       := DebugEvent.Move(point)
-    message_event                     := DebugEvent.Message(label)
-    count_event                       := DebugEvent.Count(numbers.count.as(i32))
-    none_branch_value                 := debugger_branch_value(none_event)
-    branch_value                      := debugger_branch_value(local_event)
-    message_branch_value              := debugger_branch_value(message_event)
-    count_branch_value                := debugger_branch_value(count_event)
-    global_branch_value               := debugger_branch_value(global_event)
+    local_event          :            = DebugEvent.Move(point)
+    message_event        :            = DebugEvent.Message(label)
+    count_event          :            = DebugEvent.Count(numbers.count.as(i32))
+    none_branch_value    :            = debugger_branch_value(none_event)
+    branch_value         :            = debugger_branch_value(local_event)
+    message_branch_value :            = debugger_branch_value(message_event)
+    count_branch_value   :            = debugger_branch_value(count_event)
+    global_branch_value  :            = debugger_branch_value(global_event)
 
     -- This line is a useful breakpoint: all the data above is still live.
     -- The expression reads through both aggregate values and borrowed pointers.

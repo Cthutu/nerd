@@ -117,7 +117,7 @@ nexus_endpoint :: fn (url: string) -> NexusEndpoint\NexusError {
     position : usize       = 6
 
     for part in [0 .. 5] {
-        start         := position
+        start   :     = position
         value   : u32 = 0
         maximum : u32 = on part < 4 => 255 else 65535
 
@@ -534,7 +534,7 @@ impl NetSocket {
             }
             entries : [max_poll_sockets]PollEntry
             count   : usize                       = 0
-            room                                  := no
+            room    :                             = no
 
             for i in [0.as(usize) .. max_nexus_clients.as(usize)] {
                 peer := self.peers[i]
@@ -567,7 +567,7 @@ impl NetSocket {
         for {
             on self.raw.receive_from(self.datagram.storage[..max_datagram_size]) {
                 received => {
-                    sender         := received.sender
+                    sender :       = received.sender
                     slot   : usize = max_nexus_clients.as(usize)
 
                     for i in [0.as(usize) .. max_nexus_clients.as(usize)] {

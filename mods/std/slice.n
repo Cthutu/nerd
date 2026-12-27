@@ -61,7 +61,7 @@ test "fill infers a plex literal without equality" {
         value i32
         other i32
     }
-    count               := 3
+    count :             = 3
     items : [count]Item
 
     items.fill(^{ value: 7 ... })

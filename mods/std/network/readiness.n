@@ -119,7 +119,7 @@ pub poll :: fn (entries  : []PollEntry,
 
         on deadline {
             limit => {
-                current         := now()
+                current   :     = now()
                 remaining : u64
 
                 on limit > current => remaining = limit - current
@@ -214,7 +214,7 @@ impl Socket {
         entries := [PollEntry { socket: self read: no write: yes ... }]
         on poll(entries[..], deadline = deadline)? == 0 => return no
         code   : i32
-        length       := i32.size.as(AddressLength)
+        length :     = i32.size.as(AddressLength)
 
         on ns_socket_error(self.raw.as(NativeSocket), socket_level, socket_error_option, ^code, ^length) != 0 => {
             error := network_error(network_last_error())

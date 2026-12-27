@@ -551,7 +551,7 @@ on "windows" {
 
     test "kernel32 converts UTF-8 to UTF-16" {
         output : [4]u16
-        count           := MultiByteToWideChar(CP_UTF8, 0, c"A界".as(^u8), 4, output.data, 4)
+        count  :        = MultiByteToWideChar(CP_UTF8, 0, c"A界".as(^u8), 4, output.data, 4)
 
         assert count == 2, "Expected two UTF-16 code units"
         assert output[0] == 0x41 && output[1] == 0x754c,

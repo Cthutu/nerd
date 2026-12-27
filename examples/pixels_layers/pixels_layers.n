@@ -10,9 +10,9 @@ use std.time
 
 -- Generate an opaque pattern, using 0xff in the alpha channel.
 background_colour :: fn (x: u32, y: u32, tick: u32) -> u32 {
-    band        := ((x / 6) + (y / 6) + (tick / 10)) & 1
-    red         := ((x * 3 + tick * 2) & 255) << 16
-    green       := ((y * 5 + tick) & 255) << 8
+    band  :     = ((x / 6) + (y / 6) + (tick / 10)) & 1
+    red   :     = ((x * 3 + tick * 2) & 255) << 16
+    green :     = ((y * 5 + tick) & 255) << 8
     blue  : u32 = on band == 0 => 0x38 else 0xa8
 
     return 0xff000000 | red | green | blue
@@ -24,13 +24,13 @@ foreground_colour :: fn (x: u32, y: u32, tick: u32) -> u32 {
     cx : u32 = 48
     cy : u32 = 36
 
-    dx          := on x > cx => x - cx else cx - x
-    dy          := on y > cy => y - cy else cy - y
-    pulse       := (tick / 4) & 31
-    ring        := (dx + dy + pulse) & 31
-    red         := (220 - ring * 4) << 16
-    green       := ((x * 2 + tick * 3) & 255) << 8
-    blue        := (80 + ring * 5) & 255
+    dx    :     = on x > cx => x - cx else cx - x
+    dy    :     = on y > cy => y - cy else cy - y
+    pulse :     = (tick / 4) & 31
+    ring  :     = (dx + dy + pulse) & 31
+    red   :     = (220 - ring * 4) << 16
+    green :     = ((x * 2 + tick * 3) & 255) << 8
+    blue  :     = (80 + ring * 5) & 255
     alpha : u32 = on ring < 8 => 0xe0 else 0x90
 
     return (alpha << 24) | red | green | blue

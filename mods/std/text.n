@@ -328,7 +328,7 @@ test "string.starts_with" {
 }
 
 test "utf8_decode" {
-    s                   := "A¢╭𐍈�"
+    s        :          = "A¢╭𐍈�"
     expected : [5]Rune  = [0x41, 0xa2, 0x256d, 0x10348, 0xfffd]
     lengths  : [5]usize = [1, 2, 3, 4, 3]
     offset   : usize    = 0
@@ -395,9 +395,9 @@ test "Rune.utf8_encode" {
     runes : [10]Rune =
                        [0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff]
     for i in [0 .. runes.count] {
-        r              := runes[i]
+        r      :       = runes[i]
         output : [4]u8
-        size           := r.utf8_encode(output[..])
+        size   :       = r.utf8_encode(output[..])
 
         assert size == r.utf8_length(),
             "Expected encoding to use the Rune's byte count"
@@ -603,8 +603,8 @@ test "string.split multibyte and non-overlapping separators" {
 
 test "string views borrow storage and cstr copies it" {
     bytes : [5]u8 = [' ', 'a', ',', 'b', ' ']
-    s             := bytes.as(string)
-    parts         := s.split(",")
+    s     :       = bytes.as(string)
+    parts :       = s.split(",")
 
     defer parts.free()
     trimmed := s.trim()

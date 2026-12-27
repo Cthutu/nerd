@@ -26,7 +26,7 @@ ffi "nrt" {
 -- Appends bytes from one read chunk until an enter key terminator appears.
 append_chunk_until_enter :: fn (line: ^[..]u8, chunk: []u8) -> bool {
     i    : usize = 0
-    done         := no
+    done :       = no
 
     for i < chunk.count && !done {
         byte := chunk[i]
@@ -54,8 +54,8 @@ on "linux" {
         defer nrt_arena_restore(temp_arena, mark)
 
         line        : [..]u8
-        buffer_data          := nrt_arena_alloc(temp_arena, INPUT_CHUNK_SIZE, 1, nil, 0).as(^u8)
-        buffer               := buffer_data.as([]u8, INPUT_CHUNK_SIZE)
+        buffer_data :        = nrt_arena_alloc(temp_arena, INPUT_CHUNK_SIZE, 1, nil, 0).as(^u8)
+        buffer      :        = buffer_data.as([]u8, INPUT_CHUNK_SIZE)
 
         for {
             bytes_read := sys_read(STDIN_FILENO,
@@ -94,8 +94,8 @@ on "windows" {
         defer nrt_arena_restore(temp_arena, mark)
 
         line        : [..]u8
-        buffer_data          := nrt_arena_alloc(temp_arena, INPUT_CHUNK_SIZE, 1, nil, 0).as(^u8)
-        buffer               := buffer_data.as([]u8, INPUT_CHUNK_SIZE)
+        buffer_data :        = nrt_arena_alloc(temp_arena, INPUT_CHUNK_SIZE, 1, nil, 0).as(^u8)
+        buffer      :        = buffer_data.as([]u8, INPUT_CHUNK_SIZE)
 
         for {
             bytes_read : DWORD

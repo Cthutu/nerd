@@ -794,7 +794,7 @@ term_fb_cell_flags :: fn (x: u32, y: u32) -> u32 {
 term_fb_resize :: fn (width: u32, height: u32) -> bool {
     on !term_size_supported(width, height) => return no
 
-    new_count                := width.as(usize) * height.as(usize)
+    new_count :              = width.as(usize) * height.as(usize)
     new_cells : [..]TermCell
 
     new_cells.resize_undefined_to(new_count)
@@ -972,7 +972,7 @@ pub term_fb_fill_rect :: fn (x     : i32,
     clip := term_fb_prepare_rect(RectI32 { x y w: w.as(i32) h: h.as(i32) })
     on !clip.ok => return
 
-    char_width       := term_codepoint_width(ch)
+    char_width :     = term_codepoint_width(ch)
     yy         : i32 = 0
     xx         : i32 = 0
 
@@ -1279,7 +1279,7 @@ term_output_push :: fn (output: ^TermOutput, text: string) {
 
 term_output_push_codepoint :: fn (output: ^TermOutput, ch: u32) {
     bytes : [4]u8
-    count         := ch.as(Rune).utf8_encode(bytes[..])
+    count :       = ch.as(Rune).utf8_encode(bytes[..])
 
     for i: usize = 0;
         i < count;
@@ -1330,8 +1330,8 @@ term_fb_present :: fn () {
     on !term_fb_ready => return
 
     term_arena_ensure()
-    output_capacity          := term_fb_width.as(usize) * term_fb_height.as(usize) * 64 + 1024
-    output                   := term_output_make(output_capacity)
+    output_capacity :        = term_fb_width.as(usize) * term_fb_height.as(usize) * 64 + 1024
+    output          :        = term_output_make(output_capacity)
     current_ink     : Colour = COLOUR_TRANSPARENT
     current_paper   : Colour = COLOUR_TRANSPARENT
 
@@ -1685,10 +1685,10 @@ term_input_event_from_kitty :: fn (parameters: TermCsiParameters) -> TermInputEv
 
     on base_layout_key == 0 => base_layout_key = key
 
-    modifier_parameter        := term_csi_parameter(parameters, 1, 0, fallback = 1)
-    modifiers                 := on modifier_parameter > 0 => modifier_parameter - 1 else 0
-    action                    := term_csi_key_action(parameters)
-    text                      := term_csi_parameter(parameters, 2, 0)
+    modifier_parameter :      = term_csi_parameter(parameters, 1, 0, fallback = 1)
+    modifiers          :      = on modifier_parameter > 0 => modifier_parameter - 1 else 0
+    action             :      = term_csi_key_action(parameters)
+    text               :      = term_csi_parameter(parameters, 2, 0)
     character          : ?u32 = nil
 
     on text > 0 => character = text
@@ -1969,7 +1969,7 @@ test "SGR mouse buttons decode side buttons" {
 
 test "terminal UTF-8 decoding advances past malformed bytes" {
     bytes : [4]u8 = [0xe2, 0x41, 0xff, 0x42]
-    text          := bytes.as(string)
+    text  :       = bytes.as(string)
 
     assert term_utf8_decode_at(text, 0).0 == 0xfffd
     assert term_utf8_decode_at(text, 0).1 == 1
@@ -2027,7 +2027,7 @@ test "CSI cursor and tilde keys retain press repeat and release actions" {
             3     => TermKeyAction.Release
             else  => TermKeyAction.Press
         }
-        encoded         := scratch.pr($"1;8:{event_type^}")
+        encoded   :     = scratch.pr($"1;8:{event_type^}")
         modifiers : u32 = TERM_MOD_SHIFT | TERM_MOD_ALT | TERM_MOD_CONTROL
 
         term_test_csi_action(encoded, 'A', ArrowUp, action, modifiers)
@@ -2181,7 +2181,7 @@ test "partial Kitty flags do not overclaim keyboard capabilities" {
 test "F1 to F4 decode SS3 CSI and tilde forms with enhanced actions" {
     scratch : arena
     defer scratch.done()
-    finals                   := "PQRS"
+    finals :                 = "PQRS"
     keys   : [4]TermScanCode = [F1, F2, F3, F4]
 
     for index in [0 .. keys.count] {

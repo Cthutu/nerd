@@ -11,9 +11,9 @@ use std.time
 -- Pack opaque red, green and blue channels into one colour word. Dividing
 -- coordinates into tiles creates the checkerboard; tick animates its colours.
 fit_colour :: fn (x: u32, y: u32, tick: u32) -> u32 {
-    checker       := ((x / 4) + (y / 4) + (tick / 12)) & 1
-    red           := ((x * 5 + tick * 2) & 255) << 16
-    green         := ((y * 7 + tick) & 255) << 8
+    checker :     = ((x / 4) + (y / 4) + (tick / 12)) & 1
+    red     :     = ((x * 5 + tick * 2) & 255) << 16
+    green   :     = ((y * 7 + tick) & 255) << 8
     blue    : u32 = on checker == 0 => 0x40 else 0xd0
 
     return 0xff000000 | red | green | blue

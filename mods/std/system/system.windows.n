@@ -40,7 +40,7 @@ on "windows" {
 
     -- Resolves local paths once and normalises separators for the Windows shell.
     windows_shell_path :: fn (path: string) -> ^u16\SystemError {
-        input         := wide_text(path)?
+        input :       = wide_text(path)?
         index : usize = 0
 
         for input[index] != 0 {
@@ -98,15 +98,15 @@ on "windows" {
         path[0] = 0
         on kind == 2 => {
             display : [260]u16
-            state              := BROWSEINFOW { pszDisplayName: display.data lpszTitle: prompt ulFlags: BIF_RETURNONLYFSDIRS | BIF_EDITBOX | BIF_NEWDIALOGSTYLE ... }
-            item               := SHBrowseForFolderW(^state)
+            state   :          = BROWSEINFOW { pszDisplayName: display.data lpszTitle: prompt ulFlags: BIF_RETURNONLYFSDIRS | BIF_EDITBOX | BIF_NEWDIALOGSTYLE ... }
+            item    :          = SHBrowseForFolderW(^state)
 
             on item == nil => return SystemError.Cancelled!
             defer CoTaskMemFree(item)
             on SHGetPathFromIDListW(item, path.data) == 0 => return SystemError.Failed { code: 0 }!
             return narrow_text(path.data, output_arena)
         }
-        initial         := wide_text(suggested)?
+        initial :       = wide_text(suggested)?
         count   : usize = 0
 
         for initial[count] != 0 {

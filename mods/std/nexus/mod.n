@@ -103,9 +103,9 @@ impl Message {
     pub append :: fn (self: ^Self, bytes: []u8) -> void\NexusError {
         on bytes.count > max_message_size - self.length => return NexusError.TooLarge!
         on bytes.count == 0 => return
-        base             := self.storage.data.as(usize)
-        address          := bytes.data.as(usize)
-        aliases          := base != 0 && address >= base && address - base < self.storage.count
+        base     :       = self.storage.data.as(usize)
+        address  :       = bytes.data.as(usize)
+        aliases  :       = base != 0 && address >= base && address - base < self.storage.count
         relative : usize = 0
 
         on aliases => relative = address - base
@@ -155,9 +155,9 @@ impl Message {
     pub append_string :: fn (self: ^Self, value: string) -> void\NexusError {
         on self.length > max_message_size - 4 => return NexusError.TooLarge!
         on value.count > max_message_size - self.length - 4 => return NexusError.TooLarge!
-        base             := self.storage.data.as(usize)
-        address          := value.data.as(usize)
-        aliases          := base != 0 && address >= base && address - base < self.storage.count
+        base     :       = self.storage.data.as(usize)
+        address  :       = value.data.as(usize)
+        aliases  :       = base != 0 && address >= base && address - base < self.storage.count
         relative : usize = 0
 
         on aliases => relative = address - base
@@ -184,7 +184,7 @@ impl Message {
 
     -- Consumes a network-order unsigned 16-bit integer atomically.
     pub read_u16 :: fn (self: ^Self) -> u16\NexusError {
-        bytes       := self.read(2)?
+        bytes :     = self.read(2)?
         value : u16 = 0
 
         for i in [0 .. bytes.count] {
@@ -195,7 +195,7 @@ impl Message {
 
     -- Consumes a network-order unsigned 32-bit integer atomically.
     pub read_u32 :: fn (self: ^Self) -> u32\NexusError {
-        bytes       := self.read(4)?
+        bytes :     = self.read(4)?
         value : u32 = 0
 
         for i in [0 .. bytes.count] {
@@ -206,7 +206,7 @@ impl Message {
 
     -- Consumes a network-order unsigned 64-bit integer atomically.
     pub read_u64 :: fn (self: ^Self) -> u64\NexusError {
-        bytes       := self.read(8)?
+        bytes :     = self.read(8)?
         value : u64 = 0
 
         for i in [0 .. bytes.count] {

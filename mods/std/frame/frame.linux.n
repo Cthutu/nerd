@@ -211,8 +211,8 @@ on "linux" {
 
         root := XRootWindow(info.platform_info.display,
                             XDefaultScreen(info.platform_info.display))
-        client_x           := fallback_x
-        client_y           := fallback_y
+        client_x :         = fallback_x
+        client_y :         = fallback_y
         child    : XWindow
 
         translated := XTranslateCoordinates(info.platform_info.display,
@@ -238,7 +238,7 @@ on "linux" {
     -- Sends an EWMH fullscreen-state request to the window manager.
     frame_linux_send_fullscreen :: fn (info: ^FrameInfo, full_screen: bool) {
         event  : XEvent
-        client          := (^event).as(^XClientMessageEvent)
+        client :        = (^event).as(^XClientMessageEvent)
 
         client.type = X_EVENT_CLIENT_MESSAGE
         client.display = info.platform_info.display
@@ -371,7 +371,7 @@ on "linux" {
     frame_linux_is_repeat_release :: fn (event: ^XKeyEvent) -> bool {
         on XPending(event.display) == 0 => return no
         next_event : XEvent
-        _                   := XPeekEvent(event.display, ^next_event)
+        _          :        = XPeekEvent(event.display, ^next_event)
 
         on next_event.type != X_EVENT_KEY_PRESS => return no
         next_key := (^next_event).as(usize).as(^XKeyEvent)
@@ -475,9 +475,9 @@ on "linux" {
         frame_extents := XInternAtom(display,
                                      frame_cstr_temp("_NET_FRAME_EXTENTS"),
                                      0)
-        _                         := XSetWMProtocols(display, window, ^wm_delete, 1)
+        _                 :       = XSetWMProtocols(display, window, ^wm_delete, 1)
         supported         : XBool
-        detectable_repeat         := XkbSetDetectableAutoRepeat(display, 1, ^supported) != 0 && supported != 0
+        detectable_repeat :       = XkbSetDetectableAutoRepeat(display, 1, ^supported) != 0 && supported != 0
 
         _ := XMapWindow(display, window)
 
@@ -617,14 +617,14 @@ on "linux" {
     }
 
     test "X11 mouse translates buttons, vertical wheel and drag boundaries" {
-        system             := FrameSystem.init()
+        system :           = FrameSystem.init()
         info   : FrameInfo
 
         info.platform_info.width = 320
         info.platform_info.height = 240
         defer info.events.free()
         event : XEvent
-        b              := (^event).as(^XButtonEvent)
+        b     :        = (^event).as(^XButtonEvent)
 
         b.x = 20
         b.y = 30
@@ -740,7 +740,7 @@ on "linux" {
             for info.platform_info.display != nil &&
                 XPending(info.platform_info.display) > 0 {
                 event : XEvent
-                _              := XNextEvent(info.platform_info.display, ^event)
+                _     :        = XNextEvent(info.platform_info.display, ^event)
 
                 frame_linux_handle_event(system, info, ^event)
             }
@@ -837,8 +837,8 @@ on "linux" {
         on info.platform_info.display == nil ||
             info.platform_info.window == 0 => return no
 
-        screen                    := XDefaultScreen(info.platform_info.display)
-        depth                     := XDefaultDepth(info.platform_info.display, screen)
+        screen      :             = XDefaultScreen(info.platform_info.display)
+        depth       :             = XDefaultDepth(info.platform_info.display, screen)
         visual_info : XVisualInfo
 
         matched := XMatchVisualInfo(info.platform_info.display,

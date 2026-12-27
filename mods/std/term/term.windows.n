@@ -66,9 +66,9 @@ on "windows" {
     -- Returns the terminal size as `(columns, rows)`, or `(0, 0)` when the terminal
     -- size cannot be read.
     pub term_get_size :: fn () -> (u32, u32) {
-        output                              := GetStdHandle(STD_OUTPUT_HANDLE)
+        output :                            = GetStdHandle(STD_OUTPUT_HANDLE)
         info   : CONSOLE_SCREEN_BUFFER_INFO
-        result                              := GetConsoleScreenBufferInfo(output, ^info)
+        result :                            = GetConsoleScreenBufferInfo(output, ^info)
 
         on result == 0 => return (0, 0)
 
@@ -92,7 +92,7 @@ on "windows" {
 
     -- Reads one byte from terminal input, returning `0` on EOF or error.
     term_read_byte :: fn () -> u8 {
-        input              := GetStdHandle(STD_INPUT_HANDLE)
+        input      :       = GetStdHandle(STD_INPUT_HANDLE)
         key        : [1]u8
         bytes_read : DWORD
 
@@ -111,7 +111,7 @@ on "windows" {
     }
 
     term_input_is_console :: fn () -> bool {
-        input         := GetStdHandle(STD_INPUT_HANDLE)
+        input :       = GetStdHandle(STD_INPUT_HANDLE)
         mode  : DWORD
 
         return GetConsoleMode(input, ^mode) != 0
@@ -369,9 +369,9 @@ on "windows" {
     }
 
     term_windows_console_key :: fn () -> ?TermScanCode {
-        input              := GetStdHandle(STD_INPUT_HANDLE)
+        input      :       = GetStdHandle(STD_INPUT_HANDLE)
         mode       : DWORD
-        is_console         := GetConsoleMode(input, ^mode)
+        is_console :       = GetConsoleMode(input, ^mode)
 
         on is_console == 0 => return nil
 
@@ -481,9 +481,9 @@ on "windows" {
     }
 
     term_windows_console_event :: fn () -> TermInputEvent {
-        input              := GetStdHandle(STD_INPUT_HANDLE)
+        input      :       = GetStdHandle(STD_INPUT_HANDLE)
         mode       : DWORD
-        is_console         := GetConsoleMode(input, ^mode)
+        is_console :       = GetConsoleMode(input, ^mode)
 
         on is_console == 0 => return TermInputEvent.None
 

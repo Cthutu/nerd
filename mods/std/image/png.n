@@ -489,7 +489,7 @@ png_expand_greyscale :: fn (pixels       : []u8,
     on transparency.count != 2 => return png_pixels_invalid("PNG tRNS chunk "
         +"has invalid greyscale length")
 
-    transparent_value          := png_be_u16_at(transparency, 0)
+    transparent_value :        = png_be_u16_at(transparency, 0)
     output            : [..]u8 = nil
 
     output.resize_undefined_to(pixels.count * 2)
@@ -519,10 +519,10 @@ png_expand_truecolour :: fn (pixels       : []u8,
     on transparency.count != 6 => return png_pixels_invalid("PNG tRNS chunk "
         +"has invalid truecolour length")
 
-    transparent_red            := png_be_u16_at(transparency, 0)
-    transparent_green          := png_be_u16_at(transparency, 2)
-    transparent_blue           := png_be_u16_at(transparency, 4)
-    count                      := pixels.count / 3
+    transparent_red   :        = png_be_u16_at(transparency, 0)
+    transparent_green :        = png_be_u16_at(transparency, 2)
+    transparent_blue  :        = png_be_u16_at(transparency, 4)
+    count             :        = pixels.count / 3
     output            : [..]u8 = nil
 
     output.resize_undefined_to(count * 4)
@@ -556,7 +556,7 @@ png_expand_indexed :: fn (indices      : []u8,
     on transparency.count > palette.count / 3 => return png_pixels_invalid("PNG"
         +" tRNS chunk has too many palette entries")
 
-    channels          := on transparency.count > 0 => 4 else 3
+    channels :        = on transparency.count > 0 => 4 else 3
     output   : [..]u8 = nil
 
     output.resize_undefined_to(indices.count * channels.as(usize))
@@ -631,15 +631,15 @@ png_convert_channels :: fn (pixels           : []u8,
         return output
     }
 
-    count           := width.as(usize) * height.as(usize)
+    count  :        = width.as(usize) * height.as(usize)
     output : [..]u8 = nil
 
     output.resize_undefined_to(count * desired_channels.as(usize))
 
     for pixel in [0 .. count] {
-        source      := pixel * source_channels.as(usize)
-        target      := pixel * desired_channels.as(usize)
-        red         := pixels[source]
+        source :    = pixel * source_channels.as(usize)
+        target :    = pixel * desired_channels.as(usize)
+        red    :    = pixels[source]
         green  : u8 = 0
         blue   : u8 = 0
         alpha  : u8 = 255

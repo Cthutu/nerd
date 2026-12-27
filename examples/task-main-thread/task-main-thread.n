@@ -18,7 +18,7 @@ main :: fn () -> ?void {
     defer assert scheduler.close()
     -- Keep the borrowed inputs and caller-owned tasks stable until the pump has
     -- finished executing them. Task[void] records completion without a result value.
-    values                 := [10, 20, 30]
+    values :               = [10, 20, 30]
     tasks  : [3]Task[void]
     -- Getting the main queue does not start an event loop. The owner must call
     -- run_main_tasks to make this queue progress.

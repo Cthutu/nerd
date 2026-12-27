@@ -67,7 +67,7 @@ debug_callback :: fn (severity      : VkDebugUtilsMessageSeverityFlagBitsEXT,
 -- Create every object needed for the fill, in dependency order.
 gpu_init :: fn (gpu: ^Gpu) -> ?void {
     version : u32
-    _             := vkEnumerateInstanceVersion(^version)
+    _       :     = vkEnumerateInstanceVersion(^version)
 
     prn($"Vulkan loader version {vk_api_version_major(version)}.{vk_api_version_minor(version)}.{vk_api_version_patch(version)}")
 
@@ -131,7 +131,7 @@ create_messenger :: fn (gpu: ^Gpu) {
 -- work. Graphics and compute families implicitly support transfers.
 choose_device :: fn (gpu: ^Gpu) -> ?void {
     count  : u32
-    result       := vkEnumeratePhysicalDevices(gpu.instance, ^count, nil)
+    result :     = vkEnumeratePhysicalDevices(gpu.instance, ^count, nil)
 
     on result != VK_SUCCESS => return fail("vkEnumeratePhysicalDevices", result)
     on count == 0 => {
@@ -201,7 +201,7 @@ create_buffer :: fn (gpu: ^Gpu) -> ?void {
     properties : VkPhysicalDeviceMemoryProperties
     vkGetPhysicalDeviceMemoryProperties(gpu.physical_device, ^properties)
 
-    wanted            := VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    wanted     :      = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     type_index : ?u32 = nil
 
     for i in [0 .. properties.memoryTypeCount] {

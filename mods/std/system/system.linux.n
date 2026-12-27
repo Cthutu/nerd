@@ -20,7 +20,7 @@ on "linux" {
     -- Waits for xdg-open's launch result; the desktop application owns its lifetime.
     native_open :: fn (target: string) -> void\SystemError {
         arguments : [3]^i8 = [c"xdg-open", target.cstr(), nil]
-        child              := sys_fork()
+        child     :        = sys_fork()
 
         on child < 0 => return SystemError.Failed { code: last_error().as(u32) }!
         on child == 0 => {
@@ -28,7 +28,7 @@ on "linux" {
             sys_exit(127)
         }
         status : i32
-        waited       := sys_waitpid(child, ^status, 0)
+        waited :     = sys_waitpid(child, ^status, 0)
 
         for waited < 0 && last_error() == EINTR {
             waited = sys_waitpid(child, ^status, 0)
@@ -83,11 +83,11 @@ on "linux" {
 
             sys_exit(127)
         }
-        _               := sys_close(descriptors[1])
+        _      :        = sys_close(descriptors[1])
         output : [..]u8
 
         defer output.free()
-        failed            := no
+        failed :          = no
         buffer : [4096]u8
 
         for {
@@ -108,9 +108,9 @@ on "linux" {
                 }
             }
         }
-        _            := sys_close(descriptors[0])
+        _      :     = sys_close(descriptors[0])
         status : i32
-        waited       := sys_waitpid(child, ^status, 0)
+        waited :     = sys_waitpid(child, ^status, 0)
 
         for waited < 0 && last_error() == EINTR {
             waited = sys_waitpid(child, ^status, 0)

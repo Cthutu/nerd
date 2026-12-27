@@ -189,7 +189,7 @@ create_vk_physical_device :: fn (ctx: ^VulkanContext) -> ?void {
 
     -- Physical devices are borrowed from the instance; no separate cleanup.
     num_devices : u32
-    result            := vkEnumeratePhysicalDevices(ctx.instance, ^num_devices, nil)
+    result      :     = vkEnumeratePhysicalDevices(ctx.instance, ^num_devices, nil)
 
     on {
         result != VK_SUCCESS => {

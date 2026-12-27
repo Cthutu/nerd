@@ -41,7 +41,7 @@ on "windows" {
     FRAME_WINDOWS_SYSTEM_CLASS_NAME :: c"STATIC"
 
     frame_windows_current_system   : ^FrameSystem
-    frame_windows_class_registered                := no
+    frame_windows_class_registered :              = no
 
     frame_windows_colour_ref :: fn (colour: u32) -> u32 {
         r := (colour >> 16) & 0xff
@@ -1019,7 +1019,7 @@ on "windows" {
         system.apply(^frame)
         info := frame_system_find_info(^system, frame.id)
         assert info != nil
-        window          := info.platform_info.window
+        window :        = info.platform_info.window
         downs  : [2]u32 = [WM_KEYDOWN, WM_SYSKEYDOWN]
         ups    : [2]u32 = [WM_KEYUP, WM_SYSKEYUP]
 

@@ -67,7 +67,7 @@ impl [I, T] Iter[I, T] {
 
     -- Consumes a copy of iterator state into caller-owned shallow values; free the result.
     pub to_dynamic_array :: fn (self: Self) -> [..]T {
-        source         := self
+        source :       = self
         result : [..]T
 
         for item in source {
@@ -139,7 +139,7 @@ test "take is lazy, bounded, fused and chainable" {
     }
 
     calls  : usize = 0
-    source         := Iter[Counter, usize] { source: { calls: ^calls limit: 9 } step }
+    source :       = Iter[Counter, usize] { source: { calls: ^calls limit: 9 } step }
 
     for _item in source.take(0) {
         assert no

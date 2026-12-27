@@ -14,10 +14,10 @@ swap :: fn [T] (values: []T, first: usize, second: usize) {
 pub qsort_by :: fn [T] (values: []T, before: fn (a: T, b: T) -> bool) {
     remaining := values
     for remaining.count > 1 {
-        pivot         := remaining[remaining.count / 2]
+        pivot :       = remaining[remaining.count / 2]
         lower : usize = 0
         index : usize = 0
-        upper         := remaining.count
+        upper :       = remaining.count
 
         for index < upper {
             on {

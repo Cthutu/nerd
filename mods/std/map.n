@@ -51,7 +51,7 @@ where K: Hash,
     pub reserve :: fn (self: ^Self, count: usize) {
         on count <= self.slots.count - self.slots.count / 4 => return
         capacity : usize = 8
-        maximum          := (~0.as(usize)) / Slot[K, V].size
+        maximum  :       = (~0.as(usize)) / Slot[K, V].size
 
         assert capacity <= maximum, "Map slot size exceeds the address space"
         for count > capacity - capacity / 4 {

@@ -127,9 +127,9 @@ test "hashes equal values and counted string bytes" {
     assert small.hash() == wide.hash()
     bytes  : [3]u8 = [97, 0, 98]
     copy   : [3]u8 = [97, 0, 98]
-    first          := bytes[..].as(string)
-    second         := copy[..].as(string)
-    prefix         := bytes[0..1].as(string)
+    first  :       = bytes[..].as(string)
+    second :       = copy[..].as(string)
+    prefix :       = bytes[0..1].as(string)
 
     assert first.hash() == second.hash()
     assert first.hash() != prefix.hash()

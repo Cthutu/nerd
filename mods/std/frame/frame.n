@@ -703,7 +703,7 @@ test "Frame context reports invalid platform record" {
 }
 
 test "FrameSystem done releases owned frame and event arrays" {
-    system                            := FrameSystem.init()
+    system        :                   = FrameSystem.init()
     platform_info : PlatformFrameInfo
     events        : [..]FrameEvent
 

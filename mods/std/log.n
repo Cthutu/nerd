@@ -44,9 +44,9 @@ on "linux" {
 
         defer nrt_arena_restore(temp_arena, mark)
 
-        flags            := O_WRONLY | O_CREAT | O_APPEND
-        c_path           := cstr_temp(path)
-        fd               := sys_open(c_path, flags, 438)
+        flags  :         = O_WRONLY | O_CREAT | O_APPEND
+        c_path :         = cstr_temp(path)
+        fd     :         = sys_open(c_path, flags, 438)
         log    : LogFile
 
         log.fd = fd

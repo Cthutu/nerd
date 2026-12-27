@@ -10,7 +10,7 @@ on "linux" {
         on term_original_mode_saved => return
 
         current : Termios
-        _                 := sys_ioctl(STDIN_FILENO, TCGETS.as(u64), (^current).as(^void))
+        _       :         = sys_ioctl(STDIN_FILENO, TCGETS.as(u64), (^current).as(^void))
 
         term_original_mode       = current
         term_original_mode_saved = yes
@@ -95,7 +95,7 @@ on "linux" {
     -- Reads one byte from terminal input, returning `0` on EOF or error.
     term_read_byte :: fn () -> u8 {
         key        : [1]u8
-        bytes_read         := sys_read(STDIN_FILENO, key[..].data.as(^void), 1)
+        bytes_read :       = sys_read(STDIN_FILENO, key[..].data.as(^void), 1)
 
         on bytes_read <= 0 => return 0
         return key[0]
@@ -104,7 +104,7 @@ on "linux" {
     -- Reads one byte from terminal input, returning `0` when the timeout elapses.
     term_read_byte_timeout :: fn (timeout_ms: u32) -> u8 {
         current : Termios
-        _                 := sys_ioctl(STDIN_FILENO, TCGETS.as(u64), (^current).as(^void))
+        _       :         = sys_ioctl(STDIN_FILENO, TCGETS.as(u64), (^current).as(^void))
 
         timeout_mode := current
         timeout_mode.cc[VMIN] = 0
@@ -206,8 +206,8 @@ on "linux" {
         on sys_ioctl(STDIN_FILENO, TCGETS.as(u64), (^current).as(^void)) == 0 => {
             current.cc[VMIN] = 0
             current.cc[VTIME] = 0
-            _                  := sys_ioctl(STDIN_FILENO, TCSETS.as(u64), (^current).as(^void))
-            started            := now()
+            _       :          = sys_ioctl(STDIN_FILENO, TCSETS.as(u64), (^current).as(^void))
+            started :          = now()
             buffer  : [1024]u8
 
             for {
@@ -992,7 +992,7 @@ test "terminal escape sequences map to key codes" {
 }
 
 test "kitty keyboard reports physical key modifiers and text" {
-    encoded                        := "113::113;6:1;81:769"
+    encoded    :                   = "113::113;6:1;81:769"
     parameters : TermCsiParameters
 
     for i: usize = 0; i < encoded.count; i += 1 {

@@ -210,7 +210,7 @@ wait_job :: fn (job: ^Job) -> bool {
     on scheduler == nil || !scheduler.started => return no
     assert scheduler.mutex.lock()
     defer _ := scheduler.mutex.unlock()
-    index           := current_worker(scheduler)
+    index    :      = current_worker(scheduler)
     ancestor : ^Job
 
     on index < scheduler.workers.count => {

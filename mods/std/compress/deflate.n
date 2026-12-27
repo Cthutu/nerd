@@ -99,7 +99,7 @@ deflate_align_byte :: fn (reader: ^DeflateReader) {
 
 -- Reverses canonical Huffman codes into the on-wire bit order.
 deflate_reverse_bits :: fn (code: u16, length: u8) -> u16 {
-    remaining       := code
+    remaining :     = code
     reversed  : u16 = 0
 
     for _ in [0 .. length.as(i32)] {
@@ -601,9 +601,9 @@ deflate_decode_dynamic_block :: fn (reader           : ^DeflateReader,
 -- Decodes a raw DEFLATE stream without the surrounding zlib header/checksum.
 deflate_decode_raw :: fn (bytes            : []u8,
                           max_output_bytes : usize) -> [..]u8\CompressionError {
-    reader          := deflate_reader_new(bytes)
+    reader :        = deflate_reader_new(bytes)
     output : [..]u8 = nil
-    final           := no
+    final  :        = no
 
     for !final {
         final = deflate_read_bits(^reader, 1) == 1

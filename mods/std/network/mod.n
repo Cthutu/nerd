@@ -123,7 +123,7 @@ on "windows" {
     -- Acquires a Winsock reference without sharing mutable library state.
     network_start :: fn () -> void\NetworkError {
         data : StartupData
-        code               := ns_startup(0x0202, ^data)
+        code :             = ns_startup(0x0202, ^data)
 
         on code != 0 => return network_error(code)!
         on data.version != 0x0202 => {
@@ -304,7 +304,7 @@ impl Socket {
     pub local_address :: fn (self: ^Self) -> Ipv4Address\NetworkError {
         on !self.valid => return NetworkError.Invalid!
         native : SocketAddress
-        length                 := SocketAddress.size.as(AddressLength)
+        length :               = SocketAddress.size.as(AddressLength)
 
         on ns_local(self.raw.as(NativeSocket), ^native, ^length) != 0 => return network_error(network_last_error())!
         return network_from_address(native)
@@ -314,7 +314,7 @@ impl Socket {
     pub peer_address :: fn (self: ^Self) -> Ipv4Address\NetworkError {
         on !self.valid => return NetworkError.Invalid!
         native : SocketAddress
-        length                 := SocketAddress.size.as(AddressLength)
+        length :               = SocketAddress.size.as(AddressLength)
 
         on ns_peer(self.raw.as(NativeSocket), ^native, ^length) != 0 => return network_error(network_last_error())!
         return network_from_address(native)
@@ -363,10 +363,10 @@ impl Socket {
         on !self.valid ||
             self.kind != SocketKind.Udp ||
             input.count > 65507 => return NetworkError.Invalid!
-        native      := network_address(address)
+        native :    = network_address(address)
         dummy  : u8
-        data        := on input.count == 0 { yes => ^dummy else => input.data }
-        result      := ns_send_to(self.raw.as(NativeSocket), data, input.count.as(TransferLength), send_flags, ^native, SocketAddress.size.as(AddressLength))
+        data   :    = on input.count == 0 { yes => ^dummy else => input.data }
+        result :    = ns_send_to(self.raw.as(NativeSocket), data, input.count.as(TransferLength), send_flags, ^native, SocketAddress.size.as(AddressLength))
 
         on result < 0 => return network_error(network_last_error())!
         return result.as(usize)
@@ -379,10 +379,10 @@ impl Socket {
             self.kind != SocketKind.Udp ||
             output.count > 0x7fffffff => return NetworkError.Invalid!
         native : SocketAddress
-        length                 := SocketAddress.size.as(AddressLength)
+        length :               = SocketAddress.size.as(AddressLength)
         dummy  : u8
-        data                   := on output.count == 0 { yes => ^dummy else => output.data }
-        result                 := ns_receive_from(self.raw.as(NativeSocket), data, output.count.as(TransferLength), receive_flags, ^native, ^length)
+        data   :               = on output.count == 0 { yes => ^dummy else => output.data }
+        result :               = ns_receive_from(self.raw.as(NativeSocket), data, output.count.as(TransferLength), receive_flags, ^native, ^length)
 
         on result < 0 => return network_error(network_last_error())!
         on result.as(usize) > output.count => return NetworkError.MessageTooLarge { code: 0 }!

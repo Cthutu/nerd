@@ -307,7 +307,7 @@ jpeg_parse_sof0 :: fn (data: []u8, decoder: ^JpegDecoder) -> bool\ImageError {
 
 jpeg_parse_dqt :: fn (data: []u8, decoder: ^JpegDecoder) -> bool\ImageError {
     offset      : usize = 0
-    table_count         := 0
+    table_count :       = 0
 
     for offset < data.count {
         table_info := data[offset]
@@ -341,7 +341,7 @@ jpeg_parse_dqt :: fn (data: []u8, decoder: ^JpegDecoder) -> bool\ImageError {
 
 jpeg_parse_dht :: fn (data: []u8, decoder: ^JpegDecoder) -> bool\ImageError {
     offset      : usize = 0
-    table_count         := 0
+    table_count :       = 0
 
     for offset < data.count {
         on offset + 17 > data.count => return UnexpectedEnd!
@@ -712,8 +712,8 @@ jpeg_decode_huffman :: fn (decoder     : ^JpegDecoder,
                            bits        : ^JpegBits,
                            table_class : i32,
                            table_id    : i32) -> u8\ImageError {
-    table_index       := jpeg_table_index(table_class, table_id)
-    count             := decoder.huff_count[table_index]
+    table_index :     = jpeg_table_index(table_class, table_id)
+    count       :     = decoder.huff_count[table_index]
     code        : u16 = 0
 
     for length in [1 .. 17] {
@@ -884,17 +884,17 @@ jpeg_decode_entropy :: fn (decoder: ^JpegDecoder) -> bool\ImageError {
         }
     }
 
-    bits            := JpegBits.new(decoder.scan)
+    bits  :         = JpegBits.new(decoder.scan)
     block : [..]i32 = nil
 
     block.resize_undefined_to(JPEG_BLOCK_SIZE)
     defer block.free()
 
-    mcu_width                := decoder.info.max_h * 8
-    mcu_height               := decoder.info.max_v * 8
-    mcu_cols                 := jpeg_ceil_div(decoder.info.width, mcu_width)
-    mcu_rows                 := jpeg_ceil_div(decoder.info.height, mcu_height)
-    mcu_count                := 0
+    mcu_width           :    = decoder.info.max_h * 8
+    mcu_height          :    = decoder.info.max_v * 8
+    mcu_cols            :    = jpeg_ceil_div(decoder.info.width, mcu_width)
+    mcu_rows            :    = jpeg_ceil_div(decoder.info.height, mcu_height)
+    mcu_count           :    = 0
     next_restart_marker : u8 = 0xd0
 
     for mcu_y in [0 .. mcu_rows.as(usize)] {
@@ -986,7 +986,7 @@ jpeg_convert_to_image :: fn (decoder          : ^JpegDecoder,
         }
     }
 
-    count           := (decoder.info.width * decoder.info.height).as(usize)
+    count  :        = (decoder.info.width * decoder.info.height).as(usize)
     output : [..]u8 = nil
 
     output.resize_undefined_to(count * channels.as(usize))
@@ -1067,7 +1067,7 @@ jpeg_decode :: fn (bytes: []u8, desired_channels: i32 = 0) -> Image\ImageError {
 
         value => {
             decoder : JpegDecoder = value
-            decoded               := jpeg_decode_entropy(^decoder)
+            decoded :             = jpeg_decode_entropy(^decoder)
 
             on decoded {
                 error! => {
